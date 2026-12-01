@@ -82,8 +82,10 @@ metadata:
   namespace: immich
 spec:
   sourcePVC: immich-postgres-data
+  # Manual for the move to a smaller volume: takes one final backup and
+  # stops the schedule, so nothing newer lands in R2 before the restore.
   trigger:
-    schedule: "30 3 * * *"
+    manual: final-before-shrink
   restic:
     repository: immich-postgres-data-restic
     copyMethod: Snapshot

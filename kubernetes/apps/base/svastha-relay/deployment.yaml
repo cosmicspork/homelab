@@ -4,7 +4,9 @@ metadata:
   name: svastha-relay
   namespace: svastha
 spec:
-  replicas: 1
+  # Stopped for the move to a smaller volume: the final backup must be the
+  # last write. The follow-up change starts it again on the new claim.
+  replicas: 0
   selector:
     matchLabels:
       app: svastha-relay

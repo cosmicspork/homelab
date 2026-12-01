@@ -8,7 +8,9 @@ metadata:
     ignore-check.kube-linter.io/no-read-only-root-fs: The entrypoint rewrites config under /etc and installs a crontab.
     ignore-check.kube-linter.io/privileged-ports: Apache listens on 80, the image default; NET_BIND_SERVICE is the only cost.
 spec:
-  replicas: 1
+  # Stopped for the move to a smaller volume: the final backup must be the
+  # last write. The follow-up change starts it again on the new claim.
+  replicas: 0
   selector:
     matchLabels:
       app: freshrss
