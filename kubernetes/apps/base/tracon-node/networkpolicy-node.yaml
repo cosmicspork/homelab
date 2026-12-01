@@ -1,6 +1,5 @@
-# The node accepts its sandboxes on the sandbox port, buildkitd on the egress
-# port (the proxy a repository's `build` steps fetch through), and
-# cloudflared on the operator API. A port-forward (or the Coder tunnel)
+# The node accepts its sandboxes on the sandbox port and cloudflared on the
+# operator API. Nothing builds images here, so the egress port admits no one. A port-forward (or the Coder tunnel)
 # enters via the kubelet and is not subject to this either way.
 #
 # Opening 7420 to cloudflared is what lets the phone reach this node; Cloudflare
@@ -26,18 +25,6 @@ spec:
       ports:
         - protocol: TCP
           port: 7426
-    # Each build gets a grant of the per-client egress proxy for exactly its
-    # entry's `egress` hosts, which BuildKit hands every RUN step as its proxy.
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: tracon-build
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: buildkitd
-      ports:
-        - protocol: TCP
-          port: 7424
     - from:
         - namespaceSelector:
             matchLabels:

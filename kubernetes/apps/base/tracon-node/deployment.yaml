@@ -62,8 +62,8 @@ spec:
               value: /state/home
             - name: RUST_LOG
               value: tracon=info
-            # Build contexts and image layers staged for buildctl can be large;
-            # keep them on the state volume, not the container's overlay.
+            # Trees staged for a sandbox can be large; keep them on the state
+            # volume, not the container's overlay.
             - name: TMPDIR
               value: /state/tmp
             # The operator API answers on the pod network so cloudflared can
@@ -107,17 +107,6 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /state
-            # [runtime.kubernetes.builder] tls_dir: the client certificate for
-            # buildkitd's mutual TLS (scripts/buildkit-pki.sh).
-            - name: buildkit-client
-              mountPath: /etc/tracon/buildkit
-              readOnly: true
-            # [runtime.kubernetes.builder] docker_config: config.json with the
-            # DOCR read-write credential. buildctl answers the daemon's token
-            # requests itself, so the credential stays in this pod.
-            - name: registry
-              mountPath: /etc/tracon/registry
-              readOnly: true
           # No CPU limit: throttling the node stalls every session it serves.
           # The memory limit stops a leak from taking the shared node down.
           resources:
@@ -133,14 +122,3 @@ spec:
         - name: seed
           configMap:
             name: tracon-node
-        - name: buildkit-client
-          secret:
-            secretName: buildkit-client-certs
-            defaultMode: 0440
-        - name: registry
-          secret:
-            secretName: tracon-docr
-            defaultMode: 0440
-            items:
-              - key: config.json
-                path: config.json
