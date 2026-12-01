@@ -26,17 +26,8 @@ data:
     [runtime.kubernetes]
     internal_cidrs = ["167.71.5.74/32"]
 
-    # Builds repository images on buildkitd (tracon-build) and pushes them to
-    # DOCR.
-    [runtime.kubernetes.builder]
-    addr = "tcp://buildkitd.tracon-build.svc:1234"
-    tls_dir = "/etc/tracon/buildkit"
-    registry = "registry.digitalocean.com/cosmicspork"
-    docker_config = "/etc/tracon/registry"
-
-    # Checks and preparations: a tracon `just check` peaks around 3.9 GiB, so
-    # each asks for 4Gi and may burst to 6Gi. They run on the tracon-sandbox
-    # pool (below), not beside immich and the rest on the general node.
+    # No [runtime.kubernetes.builder]: nothing builds images on the cluster
+    # (see [digitalocean] below).
     [runtime.kubernetes.resources.command]
     memory_request = "4Gi"
     memory_limit = "6Gi"
@@ -44,11 +35,10 @@ data:
     [runtime.kubernetes.resources.session]
     memory_request = "1400Mi"
 
-    # Every sandbox pod (sessions, checks, preparations) runs on the
-    # tracon-sandbox node pool, which autoscales 0-1 (README, "tracon
-    # sandbox pool"). While it has no node the node waits for the autoscaler
-    # to add one, up to scale_up_grace_secs; once it is full, sessions
-    # overflow to DigitalOcean ([placement] below) and checks queue.
+    # A sandbox pod, when one is placed here at all ([placement] below),
+    # runs on the tracon-sandbox node pool, which autoscales 0-1 (README,
+    # "tracon sandbox pool"). While it has no node the node waits for the
+    # autoscaler to add one, up to scale_up_grace_secs.
     [runtime.kubernetes.pool]
     node_selector = { workload = "tracon-sandbox" }
     tolerations = [{ key = "workload", value = "tracon-sandbox", effect = "NoSchedule" }]
@@ -140,30 +130,30 @@ data:
     hub_url = "https://tracon-hub.0x69.xyz"
     admin_peers = ["2b310f36c18605ac9ab367ec3abe4fe9aaa6aee04e64db98b0ea364e5e6b3013"]
 
-    # DigitalOcean: this node builds templates on buildkitd for itself and
-    # for peers that ask (bazzite builds its own too), and places a session
-    # there when the cluster is full. Needs the `do` credential lent to it.
+    # DigitalOcean: every session and check runs there. This node builds
+    # nothing: it takes ready templates from bazzite (which builds them with
+    # Podman for its own use and for peers) and asks it for one it lacks.
+    # Until bazzite has made a repository's template, its sessions run in the
+    # base's and do their own `prepare`. Needs the `do` credential lent to it.
     [mesh.sandbox_relay]
     enabled = true
     target = "127.0.0.1:8443"
 
     [digitalocean]
     credential = "do"
-    registry = "registry.digitalocean.com/cosmicspork"
+    templates = "peer"
+    builder = "bazzite"
     relay = true
     listen = "127.0.0.1:8443"
     limit = 2
     size = "mars-4vcpu-8gb"
 
+    # The cluster is the fallback, for when DigitalOcean is full or down.
+    # Nothing builds a repository's image here, so a session placed on the
+    # pool runs in the stock base without its `build` steps.
     [placement]
-    digitalocean = "overflow"
+    digitalocean = "prefer"
     local_limit = 1
-
-    # Client work never runs on DigitalOcean: when the pool is full its
-    # sessions are refused and its checks wait in line.
-    [[placement.repo]]
-    path = "github.com/hounddogreading/hounddogreading"
-    client = true
 
     # tracon sessions are placed only where the sandbox is a microVM.
     [[placement.repo]]

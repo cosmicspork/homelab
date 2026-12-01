@@ -14,7 +14,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | Ingress | Cloudflare Tunnel (`cloudflared`, outbound only; no load balancer) for HTTP. The one exception is the Minecraft NodePort (30565), admitted by its own cloud firewall |
 | Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `metrics` and `k8s` (the Kubernetes API) |
 | Network | A NetworkPolicy on every app pod (only tracon-node keeps open egress, for its proxies), plus a CiliumNetworkPolicy where a pod needs the API server; Pod Security Admission labels on each app namespace |
-| TLS | Public: Cloudflare edge. Internal: buildkit mTLS from `scripts/buildkit-pki.sh` |
+| TLS | Public: Cloudflare edge |
 | GitOps | Flux v2 |
 | Secrets | SOPS + age |
 | Domain | `0x69.xyz` |
@@ -34,7 +34,6 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
 | tracon hub | `tracon-hub.0x69.xyz` | Raw Deployment + PVC |
 | tracon node | `tracon-node.0x69.xyz` | Raw Deployment + PVC, RBAC for its sandbox pool (see [tracon sandbox pool](#tracon-sandbox-pool)) |
-| tracon-build | n/a | Rootless buildkitd StatefulSet behind mTLS, for the tracon node's image builds (see [buildkit mTLS certificates](#buildkit-mtls-certificates)) |
 
 ### cloudflared
 The cluster's only way in. Two replicas hold outbound connections to Cloudflare for the `homelab` tunnel, and `kubernetes/apps/production/cloudflared/config.yaml` maps each public hostname to its Service (generated into a hash-suffixed ConfigMap, so a change rolls the pods). The tunnel credentials are the SOPS secret beside the Deployment. Access applications and service tokens live in the Zero Trust dashboard, not in this repo.
@@ -90,10 +89,12 @@ The world lives on the `hearth-data` volume. The pod's `world-guard` init contai
 Server console commands (game rules, Chunky, `whitelist add`) go through `kubectl -n minecraft exec hearth-0 -c server -- mc-send-to-console <command>` while it is awake; output lands in the pod log.
 
 ### tracon sandbox pool
-tracon-node runs every sandbox pod (agent sessions, review checks, repository preparations) on its own node pool, `tracon-sandbox`, rather than beside immich and the rest on the general node, where a `just check` peaking at about 3.9 GiB was evicted for memory pressure.
+tracon-node is a control plane first: it serves the phone, holds the sessions and brokers their credentials, and places every session and check on DigitalOcean's Harness Runtime (`[placement] digitalocean = "prefer"`). It builds no images. It takes DigitalOcean templates from bazzite (`[digitalocean] templates = "peer"`, `builder = "bazzite"`), which builds them with Podman and pushes their sources to the one `tracon-do-sandbox` repository in DOCR; until bazzite has made a repository's template (it has to be awake once after a recipe, lockfile or release changes), that repository's sessions run in the base's and do their own `prepare`. bazzite must hold the same `[[repo]]` recipe, or it refuses the request.
+
+The cluster's own pool is the fallback, for when DigitalOcean is full or down. With no builder here a repository has no image on the cluster, so a sandbox pod placed on the pool runs in the stock base without the entry's `build` steps. Such a pod runs on its own node pool, `tracon-sandbox`, rather than beside immich and the rest on the general node, where a `just check` peaking at about 3.9 GiB was evicted for memory pressure.
 
 - **The pool**: `tracon-sandbox`, `s-4vcpu-16gb-amd`, autoscaled 0-1, label and taint `workload=tracon-sandbox` (`NoSchedule`), so nothing else lands there. Its node exists only while a sandbox pod runs; the autoscaler removes it after about ten idle minutes. Every running session holds it up, as a check does.
-- **How the node uses it**: the seed config's `[runtime.kubernetes.pool]` gives sandbox pods the pool's node selector and toleration (the node adds `kubernetes.io/arch` for the base it pinned). While the pool has no node, placement counts it as room to wait for; a pod the autoscaler is adding a node for (its `TriggeredScaleUp` event) waits up to `scale_up_grace_secs` (600) for it, so a cold start costs the node's boot and the image pull, a few minutes. Once the pool's one node is full, a pod the autoscaler won't place (`NotTriggerScaleUp`) is given up after the usual minute: sessions overflow to DigitalOcean (`[placement] digitalocean = "overflow"`), except hounddogreading's (`client = true`), and checks wait in the node's check queue.
+- **How the node uses it**: the seed config's `[runtime.kubernetes.pool]` gives sandbox pods the pool's node selector and toleration (the node adds `kubernetes.io/arch` for the base it pinned). While the pool has no node, placement counts it as room to wait for; a pod the autoscaler is adding a node for (its `TriggeredScaleUp` event) waits up to `scale_up_grace_secs` (600) for it, so a cold start costs the node's boot and the image pull, a few minutes. Once the pool's one node is full, a pod the autoscaler won't place (`NotTriggerScaleUp`) is given up after the usual minute.
 - **Sizing**: `[runtime.kubernetes.resources.command]` asks 4Gi and allows 6Gi per check. The node has 16 GiB, of which about 13.3 GiB is allocatable (3890m CPU), so one session (1400Mi in the live config) and one check fit together with room to spare, even with the check at its 6Gi limit.
 - **Rights**: `role.yaml` lets the node list events in its namespace (the autoscaler's signals) and `clusterrole-capacity.yaml` lets it read nodes and pods cluster-wide (the pool's room and its nodes' architecture).
 
@@ -184,7 +185,6 @@ kubernetes/
       svastha-node/
       tracon-hub/            # namespace tracon
       tracon-node/           # the node and its sandbox pool's RBAC
-      tracon-build/          # rootless buildkitd
     production/              # Production overlays and environment-specific resources
       cloudflared/           # Tunnel config (config.yaml): public hostname -> Service
       immich/
@@ -197,9 +197,7 @@ kubernetes/
       svastha-node/
       tracon-hub/
       tracon-node/
-      tracon-build/
 scripts/
-  buildkit-pki.sh            # Issues tracon-build's mTLS certificates as SOPS secrets
   validate.sh                # Renders the manifests and runs the checks CI requires
 .github/workflows/           # CI: manifest validation (required on main), scheduled Renovate
 .sops.yaml                   # SOPS rules — which files to encrypt, with which age key
@@ -236,9 +234,6 @@ sops --encrypt --in-place kubernetes/apps/some-app/secret.yaml
 
 The `.sops.yaml` at the repo root configures SOPS to automatically use the age key for any file matching `kubernetes/.*secret\.yaml$`.
 
-### buildkit mTLS certificates
-`scripts/buildkit-pki.sh` issues a private CA, buildkitd's server certificate and the tracon node's client certificate, writes them as `buildkitd-certs-secret.yaml` (tracon-build) and `buildkit-client-certs-secret.yaml` (tracon-node), and discards the CA key, so nothing can mint another certificate. Each Secret's `homelab/expires` annotation records the expiry (five years). To rotate, or to replace a leaked key, run the script again and commit both files; buildkitd restarts on its own once Flux applies them.
-
 ### Flux decryption
 The age private key is loaded into the cluster as a secret that Flux uses to decrypt at apply time:
 ```bash
@@ -261,7 +256,7 @@ Each app's `backup.yaml` holds its ReplicationSource and a `volsync-mover` Netwo
 | `pager`, `freshrss`, `tracon` (hub), `tracon-node` | daily, staggered 03:20 to 03:45 | Snapshot | 7 daily, 4 weekly, 6 monthly |
 | `immich/immich-postgres-data` | daily 03:30, after Immich's own 02:00 dump into the library | Snapshot | 7 daily, 4 weekly |
 
-Not backed up: buildkitd's cache (an emptyDir that rebuilds itself) and `monitoring/victoria-metrics-data` (losing history on a move is acceptable).
+Not backed up: `monitoring/victoria-metrics-data` (losing history on a move is acceptable).
 
 - **Consistency**: a `Snapshot` run snapshots the volume (VolumeSnapshotClass `do-block-storage`), backs up a clone of the snapshot and deletes both, so the copy is crash-consistent and the app keeps running. DigitalOcean bills the snapshot and the clone at least $0.01 each however briefly they exist, so every such run costs about $0.02 (hourly runs on seven volumes came to about $3 a day). A `Direct` run makes neither: the mover mounts the live volume on the app's node (VolSync copies the app pod's node and tolerations), so it costs nothing per run but reads files while the app may be writing them. Direct is for volumes where that is safe: write-once media, files replaced whole by rename, and a Minecraft world that is complete on disk whenever the server sleeps. Databases stay on Snapshot: SQLite (pager, FreshRSS, tracon) and Postgres can restore corrupt from a live copy, so those run once a day. Restic's 1Gi cache uses `do-block-storage`, not the retain class, so it doesn't outlive its source. Each run attaches extra volumes to the node, which is why the schedules are staggered (a DOKS node takes 15). With a single worker node a Direct mover always shares the app's node; with more, a pod rescheduled onto another node while a mover holds its volume waits for the run to finish.
 - **Permissions**: in `restricted` namespaces the mover runs as the app's own user, with `fsGroup` and `OnRootMismatch` so the cache volume is writable without a recursive chown of the data. `immich` and `freshrss` (baseline, root-owned files) allow privileged movers through a namespace annotation: root with DAC_OVERRIDE, CHOWN and FOWNER, which baseline permits.
@@ -314,7 +309,6 @@ If the cluster needs to be rebuilt from scratch:
    - A `general` pool (`s-4vcpu-8gb`, 1 node), a `minecraft-premium` pool (`s-4vcpu-8gb-amd`, falling back to `-intel` or plain `s-4vcpu-8gb` if a region lacks it; autoscaled 0 to 1, label and taint `workload=minecraft`, `NoSchedule`) and a `tracon-sandbox` pool (`s-4vcpu-16gb-amd`, autoscaled 0 to 1, label and taint `workload=tracon-sandbox`, `NoSchedule`; see [tracon sandbox pool](#tracon-sandbox-pool)).
    - Auto-upgrade off; upgrades are done by hand so a node replacement never surprises a single-node cluster.
    - The control plane firewall, enabled with an empty allowlist. The `k8s` tunnel route needs no change, but each workstation's kubeconfig does: rerun the `set-cluster` command in [Kubernetes API](#kubernetes-api) with the new cluster's hostname. Until Flux has the tunnel running, `kubectl` needs a temporary allowlist entry.
-   - The DOCR integration (`doctl kubernetes cluster registry add`), which puts the `cosmicspork` pull secret in every namespace. tracon-node's harness images come from the registry.
    - The new cluster's tag (`k8s:<cluster id>`) on the `homelab-minecraft` cloud firewall, in place of the old one.
 
    If the old cluster is still up, follow [Restoring a cluster](#restoring-a-cluster) from its first step: the old apps have to be stopped before Flux starts here.

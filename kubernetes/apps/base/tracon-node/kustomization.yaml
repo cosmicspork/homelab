@@ -9,8 +9,6 @@ resources:
   - clusterrole-capacity.yaml
   - pvc.yaml
   - configmap.yaml
-  - secret.yaml
-  - buildkit-client-certs-secret.yaml
   - networkpolicy-sandbox.yaml
   - networkpolicy-node.yaml
   - deployment.yaml

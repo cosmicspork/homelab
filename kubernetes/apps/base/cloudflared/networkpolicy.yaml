@@ -9,7 +9,7 @@ spec:
   policyTypes: ["Ingress", "Egress"]
 ---
 # Ingress: none. The kubelet's probes on :2000 come from the host, which
-# Cilium admits regardless of policy (buildkitd's probes already rely on it).
+# Cilium admits regardless of policy.
 #
 # Egress: the Cloudflare edge (7844 over QUIC and TCP, 443 for its API), and
 # the Service behind each public hostname in the ConfigMap, except the
