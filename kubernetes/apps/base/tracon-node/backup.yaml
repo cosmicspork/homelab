@@ -43,14 +43,12 @@ metadata:
   name: tracon-state
   namespace: tracon-node
 spec:
-  sourcePVC: tracon-state
+  sourcePVC: tracon-state-v2
   # Daily, by snapshot: the node keeps its data in SQLite, which a live copy
   # (copyMethod: Direct) can catch mid-write. Each run's snapshot and clone
   # bill at least a cent apiece, so one run a day rather than four.
-  # Manual for the move to a smaller volume: takes one final backup and
-  # stops the schedule, so nothing newer lands in R2 before the restore.
   trigger:
-    manual: final-before-shrink
+    schedule: "45 3 * * *"
   restic:
     repository: tracon-state-restic
     # Changing this value runs `restic unlock` before the next sync. Set to
