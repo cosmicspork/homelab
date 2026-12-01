@@ -9,7 +9,7 @@ resources:
 patches:
   - target:
       kind: PersistentVolumeClaim
-      name: freshrss-data
+      name: freshrss-data-v2
       namespace: freshrss
     patch: |-
       - op: add
@@ -17,4 +17,4 @@ patches:
         value:
           apiGroup: volsync.backube
           kind: ReplicationDestination
-          name: freshrss-data
+          name: freshrss-data-v2

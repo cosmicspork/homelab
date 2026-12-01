@@ -36,7 +36,7 @@ spec:
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationDestination
 metadata:
-  name: immich-postgres-data
+  name: immich-postgres-data-v2
   namespace: immich
 spec:
   # Runs once, when created: restores the newest snapshot, which the PVC's
@@ -48,7 +48,7 @@ spec:
     repository: immich-postgres-data-restic
     copyMethod: Snapshot
     volumeSnapshotClassName: do-block-storage
-    capacity: 10Gi
+    capacity: 2Gi
     accessModes: ["ReadWriteOnce"]
     # The restore's working volume and restic cache are throwaway.
     storageClassName: do-block-storage

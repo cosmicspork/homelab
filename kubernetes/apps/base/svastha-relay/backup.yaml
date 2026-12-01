@@ -43,11 +43,9 @@ metadata:
   name: svastha-relay-data
   namespace: svastha
 spec:
-  sourcePVC: svastha-relay-data
-  # Manual for the move to a smaller volume: takes one final backup and
-  # stops the schedule, so nothing newer lands in R2 before the restore.
+  sourcePVC: svastha-relay-data-v2
   trigger:
-    manual: final-before-shrink
+    schedule: "30 */6 * * *"
   restic:
     repository: svastha-relay-data-restic
     # Direct: the mover reads the live volume on the app's node, so no

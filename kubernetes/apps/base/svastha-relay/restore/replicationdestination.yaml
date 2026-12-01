@@ -1,7 +1,7 @@
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationDestination
 metadata:
-  name: svastha-relay-data
+  name: svastha-relay-data-v2
   namespace: svastha
 spec:
   # Runs once, when created: restores the newest snapshot, which the PVC's
@@ -13,7 +13,7 @@ spec:
     repository: svastha-relay-data-restic
     copyMethod: Snapshot
     volumeSnapshotClassName: do-block-storage
-    capacity: 5Gi
+    capacity: 1Gi
     accessModes: ["ReadWriteOnce"]
     # The restore's working volume and restic cache are throwaway.
     storageClassName: do-block-storage

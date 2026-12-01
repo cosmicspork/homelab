@@ -92,9 +92,6 @@ spec:
       # onto idle cores.
       controllers:
         main:
-          # Stopped with Postgres for its move to a smaller volume; the
-          # follow-up change removes this.
-          replicas: 0
           # The library is a ReadWriteOnce volume. A surging rollout can start
           # the new pod on a different node (a surge upgrade adds one) where
           # the volume cannot attach while the old pod still holds it, so the
