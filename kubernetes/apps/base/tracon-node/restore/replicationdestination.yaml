@@ -1,7 +1,7 @@
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationDestination
 metadata:
-  name: tracon-state
+  name: tracon-state-v2
   namespace: tracon-node
 spec:
   # Runs once, when created: restores the newest snapshot, which the PVC's
@@ -13,7 +13,7 @@ spec:
     repository: tracon-state-restic
     copyMethod: Snapshot
     volumeSnapshotClassName: do-block-storage
-    capacity: 50Gi
+    capacity: 10Gi
     accessModes: ["ReadWriteOnce"]
     # The restore's working volume and restic cache are throwaway.
     storageClassName: do-block-storage

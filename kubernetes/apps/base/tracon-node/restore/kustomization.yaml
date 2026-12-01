@@ -9,7 +9,7 @@ resources:
 patches:
   - target:
       kind: PersistentVolumeClaim
-      name: tracon-state
+      name: tracon-state-v2
       namespace: tracon-node
     patch: |-
       - op: add
@@ -17,4 +17,4 @@ patches:
         value:
           apiGroup: volsync.backube
           kind: ReplicationDestination
-          name: tracon-state
+          name: tracon-state-v2

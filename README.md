@@ -308,7 +308,7 @@ DigitalOcean volumes can't shrink, and a claim's `dataSourceRef` can't change, s
 1. Scale the app to zero and set its ReplicationSource's trigger to `manual: <any value>`. That takes a final backup and stops the schedule; wait for the value to show in `.status.lastManualSync`.
 2. From `main` after the first has merged (a branch stacked on it would keep the zero replicas through a squash merge): rename the claim and its ReplicationDestination (`<name>-v2`, with the new size as both the claim's request and the destination's `capacity`), point the workload and the ReplicationSource's `sourcePVC` at the new name, and restore the replicas and the schedule. The ReplicationSource keeps its name and repository. Flux prunes the old claim and destination; the new destination restores once and the claim binds when it is filled.
 
-The old volume stays in DigitalOcean (retain class) as the fallback. Once the app is checked, delete its released PersistentVolume and the volume. `freshrss-data-v2`, `svastha-relay-data-v2` and `immich-postgres-data-v2` were moved this way on 2026-12-01.
+The old volume stays in DigitalOcean (retain class) as the fallback. Once the app is checked, delete its released PersistentVolume and the volume. `freshrss-data-v2`, `svastha-relay-data-v2`, `immich-postgres-data-v2` and `tracon-state-v2` were moved this way on 2026-12-01.
 
 ## Cluster rebuild procedure
 

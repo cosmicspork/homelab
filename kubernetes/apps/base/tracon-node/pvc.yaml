@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: tracon-state
+  name: tracon-state-v2
   namespace: tracon-node
 spec:
   accessModes:
@@ -13,7 +13,7 @@ spec:
       # and every session's files (sandbox pods mount none of it; their files
       # travel over the sandbox protocol). Retain: losing
       # it means re-enrolling the node and redoing the credential import.
-      # Sized for repository clones and their dependency caches. The storage
-      # class allows expansion and DO volumes grow online, but never shrink:
-      # this number only goes up.
-      storage: 50Gi
+      # 3.3G was in use when this replaced the 50Gi tracon-state (README,
+      # "Moving a volume to a smaller one"). The storage class allows
+      # expansion and DO volumes grow online, but never shrink.
+      storage: 10Gi
