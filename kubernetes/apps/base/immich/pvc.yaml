@@ -14,7 +14,7 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: immich-postgres-data
+  name: immich-postgres-data-v2
   namespace: immich
 spec:
   accessModes:
@@ -22,4 +22,4 @@ spec:
   storageClassName: do-block-storage-retain
   resources:
     requests:
-      storage: 10Gi
+      storage: 2Gi

@@ -7,9 +7,7 @@ metadata:
     ignore-check.kube-linter.io/run-as-non-root: The entrypoint starts as root and steps down to postgres with gosu.
     ignore-check.kube-linter.io/no-read-only-root-fs: The entrypoint writes /etc/postgresql/postgresql.conf at startup.
 spec:
-  # Stopped for the move to a smaller volume: the final backup must be the
-  # last write. The follow-up change starts it again on the new claim.
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: immich-postgres
@@ -86,4 +84,4 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: immich-postgres-data
+            claimName: immich-postgres-data-v2

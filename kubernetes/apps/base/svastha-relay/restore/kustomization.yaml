@@ -9,7 +9,7 @@ resources:
 patches:
   - target:
       kind: PersistentVolumeClaim
-      name: svastha-relay-data
+      name: svastha-relay-data-v2
       namespace: svastha
     patch: |-
       - op: add
@@ -17,4 +17,4 @@ patches:
         value:
           apiGroup: volsync.backube
           kind: ReplicationDestination
-          name: svastha-relay-data
+          name: svastha-relay-data-v2

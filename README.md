@@ -252,9 +252,9 @@ Each app's `backup.yaml` holds its ReplicationSource and a `volsync-mover` Netwo
 |---|---|---|---|
 | `minecraft/hearth-data` | every 6 h at :05 | Direct | 4 six-hourly, 7 daily, 4 weekly |
 | `immich/immich-library` | every 6 h at :15 | Direct | 7 daily, 4 weekly, 6 monthly |
-| `svastha/svastha-relay-data`, `svastha-node/svastha-node-identity` | every 6 h at :30 and :35 | Direct | 4 six-hourly, 7 daily, 4 weekly, 6 monthly |
+| `svastha/svastha-relay-data-v2`, `svastha-node/svastha-node-identity` | every 6 h at :30 and :35 | Direct | 4 six-hourly, 7 daily, 4 weekly, 6 monthly |
 | `pager`, `freshrss`, `tracon` (hub), `tracon-node` | daily, staggered 03:20 to 03:45 | Snapshot | 7 daily, 4 weekly, 6 monthly |
-| `immich/immich-postgres-data` | daily 03:30, after Immich's own 02:00 dump into the library | Snapshot | 7 daily, 4 weekly |
+| `immich/immich-postgres-data-v2` | daily 03:30, after Immich's own 02:00 dump into the library | Snapshot | 7 daily, 4 weekly |
 
 Not backed up: `monitoring/victoria-metrics-data` (losing history on a move is acceptable).
 
@@ -300,6 +300,15 @@ Things learned in that drill:
 - **DO's CSI driver can stall a quick re-attach.** A mover retried right after a failure waited 12 minutes on `mkfs` errors ("device does not exist") before the volume came up on its own. Allow for it before calling a restore stuck.
 - **Unprivileged restores can't restore root ownership.** In `restricted` namespaces the mover runs as the app's user, so a file the snapshot has as root comes back owned by the app (group and mode are kept). It only affects a few files under `tracon-node`'s `tracon-harness-state`. `immich` and `freshrss` use privileged movers and restore ownership exactly.
 - **Each ReplicationDestination keeps the VolumeSnapshot it restored from** for as long as it exists. That is about 70 GiB of DO snapshots, billed monthly. Deleting a ReplicationDestination doesn't help: Flux recreates it, and it then restores again into a new snapshot (the bound claim is untouched).
+
+### Moving a volume to a smaller one
+
+DigitalOcean volumes can't shrink, and a claim's `dataSourceRef` can't change, so a volume moves to a new claim filled from its backup. Two changes, both through Flux:
+
+1. Scale the app to zero and set its ReplicationSource's trigger to `manual: <any value>`. That takes a final backup and stops the schedule; wait for the value to show in `.status.lastManualSync`.
+2. From `main` after the first has merged (a branch stacked on it would keep the zero replicas through a squash merge): rename the claim and its ReplicationDestination (`<name>-v2`, with the new size as both the claim's request and the destination's `capacity`), point the workload and the ReplicationSource's `sourcePVC` at the new name, and restore the replicas and the schedule. The ReplicationSource keeps its name and repository. Flux prunes the old claim and destination; the new destination restores once and the claim binds when it is filled.
+
+The old volume stays in DigitalOcean (retain class) as the fallback. Once the app is checked, delete its released PersistentVolume and the volume. `freshrss-data-v2`, `svastha-relay-data-v2` and `immich-postgres-data-v2` were moved this way on 2026-12-01.
 
 ## Cluster rebuild procedure
 

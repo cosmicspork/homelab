@@ -20,7 +20,7 @@ patches:
           name: immich-library
   - target:
       kind: PersistentVolumeClaim
-      name: immich-postgres-data
+      name: immich-postgres-data-v2
       namespace: immich
     patch: |-
       - op: add
@@ -28,4 +28,4 @@ patches:
         value:
           apiGroup: volsync.backube
           kind: ReplicationDestination
-          name: immich-postgres-data
+          name: immich-postgres-data-v2
