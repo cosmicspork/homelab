@@ -3,11 +3,10 @@
 # and deletes its sandbox pods, reads the log of one that stopped before
 # connecting, and reads and lists the NetworkPolicies it verifies (it cannot
 # edit them; a list finds any other policy that also selects its sandboxes
-# and would widen their route). With a sandbox pool
-# ([runtime.kubernetes.pool]) it lists events too, where the cluster
-# autoscaler says whether it is adding a node for a sandbox pod that has no
-# place yet. Nothing on Secrets, no attach: a sandbox's stdio and its run's
-# secret environment travel over the protocol.
+# and would widen their route). It may list events too, which it reads
+# only with a sandbox pool ([runtime.kubernetes.pool]); this node has none.
+# Nothing on Secrets, no attach: a sandbox's stdio and its run's secret
+# environment travel over the protocol.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

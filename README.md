@@ -33,7 +33,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
 | tracon hub | `tracon-hub.0x69.xyz` | Raw Deployment + PVC |
-| tracon node | `tracon-node.0x69.xyz` | Raw Deployment + PVC, RBAC for its sandbox pool (see [tracon sandbox pool](#tracon-sandbox-pool)) |
+| tracon node | `tracon-node.0x69.xyz` | Raw Deployment + PVC, RBAC for sandbox pods it no longer runs (see [tracon node placement](#tracon-node-placement)) |
 
 ### cloudflared
 The cluster's only way in. Two replicas hold outbound connections to Cloudflare for the `homelab` tunnel, and `kubernetes/apps/production/cloudflared/config.yaml` maps each public hostname to its Service (generated into a hash-suffixed ConfigMap, so a change rolls the pods). The tunnel credentials are the SOPS secret beside the Deployment. Access applications and service tokens live in the Zero Trust dashboard, not in this repo.
@@ -88,26 +88,10 @@ The world lives on the `hearth-data` volume. The pod's `world-guard` init contai
 
 Server console commands (game rules, Chunky, `whitelist add`) go through `kubectl -n minecraft exec hearth-0 -c server -- mc-send-to-console <command>` while it is awake; output lands in the pod log.
 
-### tracon sandbox pool
+### tracon node placement
 tracon-node is a control plane first: it serves the phone, holds the sessions and brokers their credentials, and places every session and check on DigitalOcean's Harness Runtime (`[placement] digitalocean = "prefer"`). It builds no images. It takes DigitalOcean templates from bazzite (`[digitalocean] templates = "peer"`, `builder = "bazzite"`), which builds them with Podman and pushes their sources to the one `tracon-do-sandbox` repository in DOCR; until bazzite has made a repository's template (it has to be awake once after a recipe, lockfile or release changes), that repository's sessions run in the base's and do their own `prepare`. bazzite must hold the same `[[repo]]` recipe, or it refuses the request.
 
-The cluster's own pool is the fallback, for when DigitalOcean is full or down. With no builder here a repository has no image on the cluster, so a sandbox pod placed on the pool runs in the stock base without the entry's `build` steps. Such a pod runs on its own node pool, `tracon-sandbox`, rather than beside immich and the rest on the general node, where a `just check` peaking at about 3.9 GiB was evicted for memory pressure.
-
-- **The pool**: `tracon-sandbox`, `s-4vcpu-16gb-amd`, autoscaled 0-1, label and taint `workload=tracon-sandbox` (`NoSchedule`), so nothing else lands there. Its node exists only while a sandbox pod runs; the autoscaler removes it after about ten idle minutes. Every running session holds it up, as a check does.
-- **How the node uses it**: the seed config's `[runtime.kubernetes.pool]` gives sandbox pods the pool's node selector and toleration (the node adds `kubernetes.io/arch` for the base it pinned). While the pool has no node, placement counts it as room to wait for; a pod the autoscaler is adding a node for (its `TriggeredScaleUp` event) waits up to `scale_up_grace_secs` (600) for it, so a cold start costs the node's boot and the image pull, a few minutes. Once the pool's one node is full, a pod the autoscaler won't place (`NotTriggerScaleUp`) is given up after the usual minute.
-- **Sizing**: `[runtime.kubernetes.resources.command]` asks 4Gi and allows 6Gi per check. The node has 16 GiB, of which about 13.3 GiB is allocatable (3890m CPU), so one session (1400Mi in the live config) and one check fit together with room to spare, even with the check at its 6Gi limit.
-- **Rights**: `role.yaml` lets the node list events in its namespace (the autoscaler's signals) and `clusterrole-capacity.yaml` lets it read nodes and pods cluster-wide (the pool's room and its nodes' architecture).
-
-Create the pool once (needs a `doctl` authenticated to the account; the cluster id is the homelab cluster's):
-
-```bash
-doctl kubernetes cluster node-pool create 5c9b05e1-8b57-4d2e-b07f-e71ce09be34e \
-  --name tracon-sandbox --size s-4vcpu-16gb-amd \
-  --count 1 --auto-scale --min-nodes 0 --max-nodes 1 \
-  --label workload=tracon-sandbox --taint workload=tracon-sandbox:NoSchedule
-```
-
-`--count 1` boots one node now, which the autoscaler removes once nothing runs on it; DigitalOcean bills it only while it exists.
+Nothing runs on the cluster. There is no sandbox node pool (the `tracon-sandbox` pool was removed in December 2026: a fallback session brought up a 16 GiB node for work DigitalOcean already takes), and a sandbox pod without one would land beside immich and the rest on the general node, where a `just check` peaking at about 3.9 GiB was once evicted for memory pressure. `[placement.channel.personal.require] tier = ["microvm"]` keeps every session of the channel off the cluster: DigitalOcean's sandboxes are microVMs, the cluster's are containers. When DigitalOcean is full (`[digitalocean] limit`) or down, a session is refused rather than placed here. The node's Role and `clusterrole-capacity.yaml` still grant what a node that runs sandbox pods needs, so lifting the requirement is a config change alone.
 
 **The seed is not the live config.** The `seed-config` init container copies `configmap.yaml` onto the state volume only when `/state/config/tracon/node.toml` is missing; after that the node owns the file (enrolment, providers, `[[repo]]` entries, settings edits all write to it). Don't move it aside to reseed: that would lose all of those.
 
@@ -126,7 +110,7 @@ curl -s -X PATCH http://127.0.0.1:17420/api/config \
   }'
 ```
 
-Operations are `set`, `remove`, `insert` and `reorder`, on dotted `node.toml` paths (`repo[2].egress`). The answer lists the keys it changed and whether they wait for a restart (`restart_required`); the pool, resources and provider models do. The sandbox pool and check resources were added to the live file this way on 2026-11-21 and apply at the node's next restart. After it, the node's `runtime` check (Settings, or `tracon check-boundary` in the pod) should name the pool, and a session or check should bring up a `tracon-sandbox` node.
+Operations are `set`, `remove`, `insert` and `reorder`, on dotted `node.toml` paths (`repo[2].egress`). The answer lists the keys it changed and whether they wait for a restart (`restart_required`); the pool, resources and provider models do.
 
 ### Monitoring
 Metrics history for sizing decisions: how much each pod uses against what it reserves, how heavy tracon's harness pods are, and how often and how long the Minecraft server is awake. metrics-server only answers `kubectl top` for the current moment; this keeps 90 days.
@@ -184,7 +168,7 @@ kubernetes/
       svastha-relay/
       svastha-node/
       tracon-hub/            # namespace tracon
-      tracon-node/           # the node and its sandbox pool's RBAC
+      tracon-node/           # the node and its sandbox RBAC
     production/              # Production overlays and environment-specific resources
       cloudflared/           # Tunnel config (config.yaml): public hostname -> Service
       immich/
@@ -315,7 +299,7 @@ The old volume stays in DigitalOcean (retain class) as the fallback. Once the ap
 If the cluster needs to be rebuilt from scratch:
 
 1. **Provision a new DOKS cluster** and recreate what lives on the DigitalOcean side:
-   - A `general` pool (`s-4vcpu-8gb`, 1 node), a `minecraft-premium` pool (`s-4vcpu-8gb-amd`, falling back to `-intel` or plain `s-4vcpu-8gb` if a region lacks it; autoscaled 0 to 1, label and taint `workload=minecraft`, `NoSchedule`) and a `tracon-sandbox` pool (`s-4vcpu-16gb-amd`, autoscaled 0 to 1, label and taint `workload=tracon-sandbox`, `NoSchedule`; see [tracon sandbox pool](#tracon-sandbox-pool)).
+   - A `general` pool (`s-4vcpu-8gb`, 1 node) and a `minecraft-premium` pool (`s-4vcpu-8gb-amd`, falling back to `-intel` or plain `s-4vcpu-8gb` if a region lacks it; autoscaled 0 to 1, label and taint `workload=minecraft`, `NoSchedule`).
    - Auto-upgrade off; upgrades are done by hand so a node replacement never surprises a single-node cluster.
    - The control plane firewall, enabled with an empty allowlist. The `k8s` tunnel route needs no change, but each workstation's kubeconfig does: rerun the `set-cluster` command in [Kubernetes API](#kubernetes-api) with the new cluster's hostname. Until Flux has the tunnel running, `kubectl` needs a temporary allowlist entry.
    - The new cluster's tag (`k8s:<cluster id>`) on the `homelab-minecraft` cloud firewall, in place of the old one.
