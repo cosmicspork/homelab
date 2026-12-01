@@ -8,7 +8,9 @@ metadata:
     ignore-check.kube-linter.io/unset-cpu-requirements: seed-config is a one-shot copy; the namespace LimitRange supplies its requests.
     ignore-check.kube-linter.io/unset-memory-requirements: seed-config is a one-shot copy; the namespace LimitRange supplies its limit.
 spec:
-  replicas: 1
+  # Stopped for the move to a smaller volume: the final backup must be the
+  # last write. The follow-up change starts it again on the new claim.
+  replicas: 0
   # Recreate: the state claim is ReadWriteOnce.
   strategy:
     type: Recreate
