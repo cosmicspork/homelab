@@ -17,9 +17,10 @@
 # hostname fails closed if its Access application is ever missing, deleted or
 # loosened, rather than passing traffic straight to the app. Service-token
 # logins carry the same token, so they pass too. immich,
-# pager, svastha-relay and tracon-hub are left open by design: their clients
-# are a mobile app, an extension, end-to-end encrypted PWAs and signed node
-# requests, none of which can complete a browser login.
+# pager, svastha-relay, tracon-hub and tracon-mesh are left open by design:
+# their clients are a mobile app, an extension, end-to-end encrypted PWAs and
+# signed node requests (and sandboxes on the mesh relay), none of which can
+# complete a browser login.
 tunnel: ad82eaa7-0379-4890-9379-147286b1944f
 credentials-file: /etc/cloudflared/creds/credentials.json
 metrics: 0.0.0.0:2000
@@ -41,6 +42,10 @@ ingress:
     service: http://svastha-relay.svastha.svc.cluster.local
   - hostname: tracon-hub.0x69.xyz
     service: http://tracon-hub.tracon.svc.cluster.local
+  # The mesh's home on tracon-node: the hub's routes only. tracon-hub stays
+  # until every member has followed `tracon mesh move-home`.
+  - hostname: tracon-mesh.0x69.xyz
+    service: http://tracon-node.tracon-node.svc.cluster.local:7430
   - hostname: tracon-node.0x69.xyz
     service: http://tracon-node.tracon-node.svc.cluster.local
     originRequest:

@@ -25,6 +25,9 @@ data:
 
     [runtime.kubernetes]
     internal_cidrs = ["167.71.5.74/32"]
+    # Sessions on the cluster itself at once. None run here ([placement]
+    # below); this is the cap if the requirement is ever lifted.
+    max_sessions = 1
 
     # No [runtime.kubernetes.builder]: nothing builds images on the cluster
     # (see [digitalocean] below).
@@ -52,10 +55,23 @@ data:
     [session]
     worktree_root = "/state/work"
     budget_tokens = 2000000
+    # A session nobody started by hand (a schedule, a coordinator's) that
+    # waits on you this long gives its sandbox back. The default, written
+    # out so it is visible.
+    unattended_idle_secs = 300
+
+    # Claude Code sessions may hand work to sub-agents (its Agent tool).
+    # They spend the session's budget, and their calls are asked like the
+    # session's own.
+    [harness]
+    subagents = true
 
     # The models each harness is offered. Declared here, and kept identical
     # to the local node's, so a reseed doesn't fall back to the node's
     # built-in defaults, which trail the current generation.
+    # The models each harness is offered. The node lists each provider's
+    # models itself; these are overrides by id and the fallback until a
+    # listing succeeds. Kept identical to the local node's.
     [providers.anthropic]
     credential = "anthropic"
     login = "anthropic"
@@ -63,42 +79,30 @@ data:
     upstream = "https://api.anthropic.com"
 
     [[providers.anthropic.models]]
-    attachment = true
-    context = 1000000
     id = "claude-fable-5-2"
     name = "Claude Fable 5.2"
-    output = 128000
-    reasoning = true
+    context = 1000000
     parallel_tools = true
     reasoning_effort = "high"
 
     [[providers.anthropic.models]]
-    attachment = true
-    context = 1000000
     id = "claude-opus-5-5"
     name = "Claude Opus 5.5"
-    output = 128000
-    reasoning = true
+    context = 1000000
     parallel_tools = true
     reasoning_effort = "high"
 
     [[providers.anthropic.models]]
-    attachment = true
-    context = 1000000
     id = "claude-sonnet-5-5"
     name = "Claude Sonnet 5.5"
-    output = 128000
-    reasoning = true
+    context = 1000000
     parallel_tools = true
     reasoning_effort = "high"
 
     [[providers.anthropic.models]]
-    attachment = true
-    context = 1000000
     id = "claude-haiku-5-5"
     name = "Claude Haiku 5.5"
-    output = 128000
-    reasoning = true
+    context = 1000000
     parallel_tools = true
     reasoning_effort = "high"
 
@@ -109,20 +113,29 @@ data:
     upstream = "https://chatgpt.com/backend-api"
 
     [[providers.openai-codex.models]]
-    attachment = true
-    context = 400000
     id = "gpt-6-luna"
     name = "GPT-6 Luna"
-    output = 128000
-    reasoning = true
+    context = 400000
     parallel_tools = true
     reasoning_effort = "high"
 
+    # This node is the mesh's home: it serves the hub's routes itself on
+    # home_listen, published as tracon-mesh.0x69.xyz through the tunnel and,
+    # like the old hub, left open: every request is signed by a member node,
+    # and the listener answers only /v0/* and /health. Home holds the
+    # operator key, which signs the node list, policy and the channels'
+    # records. hub_url names home's own URL: the docs say home dials itself
+    # with it unset, but 0.69.0 refuses digitalocean.relay without it.
     [mesh]
-    # The public name, not the cluster service: DigitalOcean sandboxes reach
-    # this node through the hub's relay at this URL's host.
-    hub_url = "https://tracon-hub.0x69.xyz"
-    admin_peers = ["2b310f36c18605ac9ab367ec3abe4fe9aaa6aee04e64db98b0ea364e5e6b3013"]
+    hub_url = "https://tracon-mesh.0x69.xyz"
+    home = true
+    home_listen = "0.0.0.0:7430"
+    home_url = "https://tracon-mesh.0x69.xyz"
+    # DigitalOcean sandboxes reach this node through home's relay, as a
+    # WebSocket on home_listen (wss://tracon-mesh.0x69.xyz/v0/relay/connect).
+    # The domain is only the SNI suffix the relay routes by; it needs no DNS.
+    home_relay_domain = "relay.0x69.xyz"
+    home_retain_days = 14
 
     # DigitalOcean: every session and check runs there. This node builds
     # nothing: it takes ready templates from bazzite (which builds them with
@@ -135,12 +148,14 @@ data:
 
     [digitalocean]
     credential = "do"
-    templates = "peer"
-    builder = "bazzite"
     relay = true
     listen = "127.0.0.1:8443"
-    limit = 6
+    max_sessions = 6
     size = "mars-4vcpu-8gb"
+
+    [digitalocean.templates]
+    source = "peer"
+    builder = "bazzite"
 
     # Everything runs on DigitalOcean, and nothing on the cluster: with no
     # sandbox pool a pod would land beside immich and the rest on the general
@@ -150,7 +165,6 @@ data:
     # session is refused rather than placed here.
     [placement]
     digitalocean = "prefer"
-    local_limit = 1
 
     [placement.channel.personal.require]
     tier = ["microvm"]
@@ -162,132 +176,38 @@ data:
     [placement.repo.require]
     tier = ["microvm"]
 
+    # web_search through Kagi, offered on every channel. The `kagi` credential
+    # (kind env, its API token as TOKEN) is imported on the node; each search
+    # counts toward [spend] at Kagi's API price.
+    [search]
+    provider = "kagi"
+    credential = "kagi"
+    usd_per_search = 0.025
+
     # Plugin tools that run without a card. hora's drafts and proposals are
     # its own review; hoja's own type gates turn agent writes into hoja cards;
     # workboard's reads only (its writes are consequential and always asked).
-    # Offered on no channel for now: their data stays on another node until
-    # a plugin's page can be opened from a node other than its own. Then the
-    # data moves here and channels becomes ["personal"].
+    # Which release each runs is the mesh's signed record, not this file. Each
+    # replicates its data: the channel's record names the node that owns it
+    # (Settings > Channels > Plugins), the others serve a read copy and send
+    # writes to the owner.
     [[plugin]]
     name = "hora"
-    channels = []
+    channels = ["personal"]
     allow = ["time_*"]
 
     [[plugin]]
     name = "hoja"
-    channels = []
+    channels = ["personal"]
     allow = ["types", "records", "record_show", "record_create", "record_edit", "documents", "document_show", "document_create", "document_edit", "document_select", "document_build", "card_status"]
 
     [[plugin]]
     name = "workboard"
-    channels = []
+    channels = ["personal"]
     allow = ["board", "task", "projects"]
 
-    # The repositories this node keeps an environment for: how each image is
-    # built and prepared, and the checks a review runs.
-    [[repo]]
-    path = "github.com/hounddogreading/hounddogreading"
-    build = [
-      "apt-get update && apt-get install -y --no-install-recommends php8.5-exif php8.5-sockets php8.5-imagick php8.5-pcov librsvg2-bin && rm -rf /var/lib/apt/lists/*",
-      "cd /tmp && npx --yes playwright@1.61.1 install-deps chromium && PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright npx --yes playwright@1.61.1 install chromium && chmod -R a+rX /opt/ms-playwright && rm -rf /root/.npm /var/lib/apt/lists/*",
-    ]
-    prepare = [
-      "composer install --no-interaction --prefer-dist --no-scripts",
-      "npm ci --ignore-scripts",
-      "npm run build",
-      "cp -n .env.example .env",
-      "php artisan key:generate",
-    ]
-    prepare_credentials = ["nova"]
-    checks = [
-      "./vendor/bin/pint --test",
-      "./vendor/bin/phpstan analyse --memory-limit=1G",
-      "npm run format:check",
-      "npm run lint",
-      "npm run typecheck",
-      "npm run test:coverage",
-      "php artisan test --parallel --testsuite=Unit,Feature",
-      "PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright php artisan test --testsuite=Browser",
-    ]
-    egress = [
-      "packagist",
-      "npm",
-      "nova.laravel.com",
-      "fls-a3093975-8443-4c2e-a646-0501a78a92e9.367be3a2035528943240074d0096e0cd.r2.cloudflarestorage.com",
-      "apt",
-      "cdn.playwright.dev",
-      "playwright.download.prss.microsoft.com",
-      "playwright.azureedge.net",
-      "storage.googleapis.com",
-    ]
-    session_egress = true
-    timeout_secs = 1800
-
-    [[repo]]
-    path = "github.com/cosmicspork/tracon"
-    build = [
-      "apt-get update && apt-get install -y --no-install-recommends libssl-dev perl just && rm -rf /var/lib/apt/lists/* && just --version",
-      'curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init" && chmod +x /tmp/rustup-init && CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.98.1 -c clippy -c rustfmt && rm /tmp/rustup-init && ln -s /usr/local/rustup/toolchains/1.98.1-*/bin/* /usr/local/bin/',
-      'case "$(uname -m)" in aarch64) a=aarch64 d=54328bbc2d9c8e0c9f892c544d66c57a83b84139e34909e5ee81758f1ac8fda7 ;; x86_64) a=x64 d=36368faef7527875d5ffa52e53cd48021741f2a83eb6208a8dd64068d422a913 ;; *) exit 1 ;; esac && curl -fsSL -o /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-$a.zip" && echo "$d  /tmp/bun.zip" | sha256sum -c - && unzip -q /tmp/bun.zip -d /tmp && install -m 0755 "/tmp/bun-linux-$a/bun" /usr/local/bin/bun && rm -rf /tmp/bun.zip "/tmp/bun-linux-$a"',
-    ]
-    prepare = ["cargo fetch --locked", "cd spa && bun install --frozen-lockfile"]
-    checks = ["just check"]
-    egress = [
-      "apt",
-      "crates",
-      "npm",
-      "github",
-      "static.rust-lang.org",
-      "release-assets.githubusercontent.com",
-      "objects.githubusercontent.com",
-      "sh.rustup.rs",
-      "raw.githubusercontent.com",
-    ]
-    session_egress = true
-    timeout_secs = 2400
-
-    [[repo]]
-    path = "github.com/cosmicspork/jira-review"
-    build = [
-      'curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init" && chmod +x /tmp/rustup-init && CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain stable -c clippy -c rustfmt && rm /tmp/rustup-init && ln -s /usr/local/rustup/toolchains/stable-*/bin/* /usr/local/bin/',
-    ]
-    prepare = [
-      "if [ -f Cargo.lock ]; then cargo fetch --locked; else cargo --version; fi",
-    ]
-    checks = [
-      "cargo fmt --check",
-      "cargo clippy --all-targets -- -D warnings",
-      "cargo test",
-    ]
-    egress = [
-      "crates",
-      "github",
-      "static.rust-lang.org",
-      "release-assets.githubusercontent.com",
-      "objects.githubusercontent.com",
-    ]
-    session_egress = true
-    timeout_secs = 1800
-
-    [[repo]]
-    path = "github.com/cosmicspork/sql-review"
-    build = [
-      'curl -fsSL -o /tmp/rustup-init "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init" && chmod +x /tmp/rustup-init && CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain stable -c clippy -c rustfmt && rm /tmp/rustup-init && ln -s /usr/local/rustup/toolchains/stable-*/bin/* /usr/local/bin/',
-    ]
-    prepare = [
-      "if [ -f Cargo.lock ]; then cargo fetch --locked; else cargo --version; fi",
-    ]
-    checks = [
-      "cargo fmt --check",
-      "cargo clippy --all-targets -- -D warnings",
-      "cargo test",
-    ]
-    egress = [
-      "crates",
-      "github",
-      "static.rust-lang.org",
-      "release-assets.githubusercontent.com",
-      "objects.githubusercontent.com",
-    ]
-    session_egress = true
-    timeout_secs = 1800
+    # No [[repo]] tables: a repository's setup (build, prepare, checks,
+    # egress) is the personal channel's record, signed by the operator key and
+    # the same on every node that holds the channel. Change it in Settings >
+    # Channels > Repositories or with `tracon repo set`; the node refuses a
+    # [[repo]] table here for a recorded repository.

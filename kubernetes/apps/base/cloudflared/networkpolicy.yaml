@@ -115,6 +115,8 @@ spec:
       ports:
         - protocol: TCP
           port: 7420
+        - protocol: TCP
+          port: 7430
     - to:
         - namespaceSelector:
             matchLabels:

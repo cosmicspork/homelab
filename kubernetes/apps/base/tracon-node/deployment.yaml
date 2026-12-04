@@ -100,6 +100,11 @@ spec:
             # their init containers fetch the harness bundle from it.
             - name: sandbox
               containerPort: 7426
+            # The mesh's home ([mesh] home_listen): the hub's routes only
+            # (/v0/*, /health), which members and DigitalOcean sandboxes reach
+            # as tracon-mesh.0x69.xyz.
+            - name: mesh
+              containerPort: 7430
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
