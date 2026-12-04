@@ -4,7 +4,9 @@
 #
 # Opening 7420 to cloudflared is what lets the phone reach this node; Cloudflare
 # Access and the node's operator token both have to be passed, since the API
-# refuses anything off-loopback without the token.
+# refuses anything off-loopback without the token. 7430 is the mesh's home
+# listener, open at the edge like the old hub: it serves only the hub's
+# routes, and each request is signed by a member node.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -32,3 +34,5 @@ spec:
       ports:
         - protocol: TCP
           port: 7420
+        - protocol: TCP
+          port: 7430

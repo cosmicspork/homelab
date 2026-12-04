@@ -1,5 +1,6 @@
-# The operator API, for the ingress to reach. Not the sandbox port: only the
-# node's own sandbox pods may reach that, by pod address.
+# The operator API and the mesh's home listener, for the ingress to reach.
+# Not the sandbox port: only the node's own sandbox pods may reach that, by
+# pod address.
 apiVersion: v1
 kind: Service
 metadata:
@@ -12,3 +13,6 @@ spec:
     - name: http
       port: 80
       targetPort: 7420
+    - name: mesh
+      port: 7430
+      targetPort: 7430
