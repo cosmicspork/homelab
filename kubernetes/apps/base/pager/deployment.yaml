@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: pager
-          image: ghcr.io/cosmicspork/pager:0.7.0
+          image: ghcr.io/cosmicspork/pager:0.8.0
           imagePullPolicy: Always
           # It writes only to /data; the PWA it serves is baked into the image.
           securityContext:
