@@ -201,10 +201,16 @@ data:
     channels = ["personal"]
     allow = ["types", "records", "record_show", "record_create", "record_edit", "documents", "document_show", "document_create", "document_edit", "document_select", "document_build", "card_status"]
 
+    # Work stays on the work Mac, so workboard and jira-review run nowhere
+    # here. sql-review and share need no entry: each is offered where its
+    # credential is bound.
     [[plugin]]
     name = "workboard"
-    channels = ["personal"]
-    allow = ["board", "task", "projects"]
+    channels = []
+
+    [[plugin]]
+    name = "jira-review"
+    channels = []
 
     # No [[repo]] tables: a repository's setup (build, prepare, checks,
     # egress) is the personal channel's record, signed by the operator key and

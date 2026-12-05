@@ -66,6 +66,12 @@ spec:
             # volume, not the container's overlay.
             - name: TMPDIR
               value: /state/tmp
+            # Plugin sockets go under the runtime directory, and the node
+            # refuses a group-writable directory above them. fsGroup makes
+            # kubelet mark every directory on the state volume group-writable
+            # at each mount, so the runtime directory is an emptyDir instead.
+            - name: XDG_RUNTIME_DIR
+              value: /run/tracon
             # The operator API answers on the pod network so cloudflared can
             # reach it. Off-loopback callers need the operator token
             # (`tracon auth issue`); loopback is unchanged.
@@ -112,6 +118,8 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /state
+            - name: runtime
+              mountPath: /run/tracon
           # No CPU limit: throttling the node stalls every session it serves.
           # The memory limit stops a leak from taking the shared node down.
           resources:
@@ -124,6 +132,10 @@ spec:
         - name: state
           persistentVolumeClaim:
             claimName: tracon-state-v2
+        - name: runtime
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
         - name: seed
           configMap:
             name: tracon-node
