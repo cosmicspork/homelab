@@ -98,16 +98,6 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: tracon
-          podSelector:
-            matchLabels:
-              app: tracon-hub
-      ports:
-        - protocol: TCP
-          port: 8080
-    - to:
-        - namespaceSelector:
-            matchLabels:
               kubernetes.io/metadata.name: tracon-node
           podSelector:
             matchLabels:

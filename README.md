@@ -32,7 +32,6 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | pager relay | `pager.0x69.xyz` | Raw Deployment + PVC |
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
-| tracon hub | `tracon-hub.0x69.xyz` | Raw Deployment + PVC; retiring once every member has followed the mesh to its home (see [tracon mesh home](#tracon-mesh-home)) |
 | tracon node | `tracon-node.0x69.xyz`, `tracon-mesh.0x69.xyz` (the mesh's home) | Raw Deployment + PVC, RBAC for sandbox pods it no longer runs (see [tracon node placement](#tracon-node-placement)) |
 
 ### cloudflared
@@ -89,9 +88,9 @@ The world lives on the `hearth-data` volume. The pod's `world-guard` init contai
 Server console commands (game rules, Chunky, `whitelist add`) go through `kubectl -n minecraft exec hearth-0 -c server -- mc-send-to-console <command>` while it is awake; output lands in the pod log.
 
 ### tracon mesh home
-tracon-node is the mesh's home: it serves the hub's routes itself (`[mesh] home = true`) on port 7430, published open as `tracon-mesh.0x69.xyz`, as `tracon-hub.0x69.xyz` was. That listener answers only `/v0/*` and `/health`; every request is signed by a member node, and DigitalOcean sandboxes reach this node through it as a WebSocket relay (`home_relay_domain`, which needs no DNS). Home holds the operator key, so it signs policy, the node list and the channels' records, and a browser signed in here is signed in on every node ("Sign in at home").
+tracon-node is the mesh's home: it serves the hub's routes itself (`[mesh] home = true`) on port 7430, published open as `tracon-mesh.0x69.xyz`. That listener answers only `/v0/*` and `/health`; every request is signed by a member node, and DigitalOcean sandboxes reach this node through it as a WebSocket relay (`home_relay_domain`, which needs no DNS). Home holds the operator key, so it signs policy, the node list and the channels' records, and a browser signed in here is signed in on every node ("Sign in at home").
 
-The mesh moves here from the standalone hub with `tracon mesh move-home --to https://tracon-mesh.0x69.xyz`, run on this node: the old hub stops taking writes and every member follows its notice, rewriting its own `hub_url`. The `tracon-hub` Deployment stays until every member has moved, offline ones included (a member that comes back after the hub is gone needs `hub_url` set by hand). Then remove `apps/base/tracon-hub`, its tunnel route, its egress rule in the cloudflared NetworkPolicy, and its backup.
+The mesh moved here from the standalone `tracon-hub` on 2026-12-05 (`tracon mesh move-home`, run at this node over a port-forward with its operator token: the route accepts only a loopback caller). Every member followed and the hub was removed. A member that missed the move needs `[mesh] hub_url = "https://tracon-mesh.0x69.xyz"` set by hand. This node's own `hub_url` names its home URL too: 0.69.0 refuses `digitalocean.relay` without one, so `move-home` could not write it. The hub's volume (`tracon-hub-data`, retain class) and its restic repository in R2 were kept as a fallback; delete the released PersistentVolume, the DigitalOcean volume and the repository once nothing needs them.
 
 ### tracon node placement
 tracon-node is a control plane first: it serves the phone, holds the sessions and brokers their credentials, and places every session and check on DigitalOcean's Harness Runtime (`[placement] digitalocean = "prefer"`). It builds no images. It takes DigitalOcean templates from bazzite (`[digitalocean.templates] source = "peer"`, `builder = "bazzite"`), which builds them with Podman and pushes their sources to the one `tracon-do-sandbox` repository in DOCR; until bazzite has made a repository's template (it has to be awake once after a recipe, lockfile or release changes), that repository's sessions run in the base's and do their own `prepare`. Each repository's recipe is the `personal` channel's record, signed by the operator key, so both nodes run the same one; change it in Settings › Channels › Repositories or with `tracon repo set`, not in `node.toml`.
@@ -172,7 +171,6 @@ kubernetes/
       pager/                 # pager's relay
       svastha-relay/
       svastha-node/
-      tracon-hub/            # namespace tracon
       tracon-node/           # the node and its sandbox RBAC
     production/              # Production overlays and environment-specific resources
       cloudflared/           # Tunnel config (config.yaml): public hostname -> Service
@@ -184,7 +182,6 @@ kubernetes/
       pager/
       svastha-relay/
       svastha-node/
-      tracon-hub/
       tracon-node/
 scripts/
   validate.sh                # Renders the manifests and runs the checks CI requires
@@ -242,7 +239,7 @@ Each app's `backup.yaml` holds its ReplicationSource and a `volsync-mover` Netwo
 | `minecraft/hearth-data` | every 6 h at :05 | Direct | 4 six-hourly, 7 daily, 4 weekly |
 | `immich/immich-library` | every 6 h at :15 | Direct | 7 daily, 4 weekly, 6 monthly |
 | `svastha/svastha-relay-data-v2`, `svastha-node/svastha-node-identity` | every 6 h at :30 and :35 | Direct | 4 six-hourly, 7 daily, 4 weekly, 6 monthly |
-| `pager`, `freshrss`, `tracon` (hub), `tracon-node` | daily, staggered 03:20 to 03:45 | Snapshot | 7 daily, 4 weekly, 6 monthly |
+| `pager`, `freshrss`, `tracon-node` | daily, staggered 03:20 to 03:45 | Snapshot | 7 daily, 4 weekly, 6 monthly |
 | `immich/immich-postgres-data-v2` | daily 03:30, after Immich's own 02:00 dump into the library | Snapshot | 7 daily, 4 weekly |
 
 Not backed up: `monitoring/victoria-metrics-data` (losing history on a move is acceptable).
