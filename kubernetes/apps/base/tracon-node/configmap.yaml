@@ -157,6 +157,17 @@ data:
     source = "peer"
     builder = "bazzite"
 
+    # The release's browser, as bazzite has it. A peer template's key names
+    # every catalogue service with a bundle, so without this homelab asks
+    # bazzite for a stock-base template bazzite computes differently, and is
+    # refused.
+    [[service]]
+    name = "browser"
+    port = 9222
+    bundle = "release"
+    ready = "/json/version"
+    timeout_secs = 60
+
     # Everything runs on DigitalOcean, and nothing on the cluster: with no
     # sandbox pool a pod would land beside immich and the rest on the general
     # node, where a `just check` was once evicted for memory. The channel's
