@@ -213,18 +213,33 @@ data:
     allow = ["types", "records", "record_show", "record_create", "record_edit", "documents", "document_show", "document_create", "document_edit", "document_select", "document_build", "card_status"]
 
     # Work stays on the work Mac, so workboard and jira-review run nowhere
-    # here. sql-review and share need no entry: each is offered where its
-    # credential is bound.
+    # here. pager runs nowhere here either. sql-review needs no entry: it is
+    # offered where its credential is bound.
     [[plugin]]
     name = "workboard"
     channels = []
+    allow = ["board", "task", "projects"]
 
     [[plugin]]
     name = "jira-review"
     channels = []
+
+    [[plugin]]
+    name = "pager"
+    channels = []
+
+    # share is offered where its credential is bound; agents here only read.
+    [[plugin]]
+    name = "share"
+    allow = ["list", "show"]
 
     # No [[repo]] tables: a repository's setup (build, prepare, checks,
     # egress) is the personal channel's record, signed by the operator key and
     # the same on every node that holds the channel. Change it in Settings >
     # Channels > Repositories or with `tracon repo set`; the node refuses a
     # [[repo]] table here for a recorded repository.
+
+    # tracon gc --apply once a day. Upgrades leave the old release's served
+    # bundle tars behind, which filled the 10Gi volume in December 2026.
+    [gc]
+    every_secs = 86400
