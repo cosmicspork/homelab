@@ -66,11 +66,16 @@ spec:
               mountPath: /etc/victoria-metrics-auth
               readOnly: true
           resources:
+            # Steady state is about 110Mi. The limit is for the burst when
+            # vlagent starts on a node with no read position and sends every
+            # container log still on it: on first deploy (back to three weeks
+            # earlier, about 88k lines) 512Mi was OOM-killed four times before
+            # it caught up.
             requests:
               cpu: 25m
-              memory: 64Mi
+              memory: 128Mi
             limits:
-              memory: 512Mi
+              memory: 1Gi
           readinessProbe:
             httpGet:
               path: /health
