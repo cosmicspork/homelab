@@ -12,7 +12,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | Storage class | `do-block-storage-retain` (block volumes survive PVC deletion — manual cleanup required) |
 | Backups | VolSync (restic) copies every stateful volume to Cloudflare R2 (see Backups) |
 | Ingress | Cloudflare Tunnel (`cloudflared`, outbound only; no load balancer) for HTTP. The one exception is the Minecraft NodePort (30565), admitted by its own cloud firewall |
-| Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `metrics` and `k8s` (the Kubernetes API) |
+| Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `metrics`, `agents` (with Managed OAuth) and `k8s` (the Kubernetes API) |
 | Network | A NetworkPolicy on every app pod (only tracon-node keeps open egress, for its proxies), plus a CiliumNetworkPolicy where a pod needs the API server; Pod Security Admission labels on each app namespace |
 | TLS | Public: Cloudflare edge |
 | GitOps | Flux v2 |
@@ -32,6 +32,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | pager relay | `pager.0x69.xyz` | Raw Deployment + PVC |
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
+| agentgateway | `agents.0x69.xyz` | Raw Deployment + ConfigMap (standalone mode, no controller) |
 | tracon node | `tracon-node.0x69.xyz`, `tracon-mesh.0x69.xyz` (the mesh's home) | Raw Deployment + PVC, RBAC for sandbox pods it no longer runs (see [tracon node placement](#tracon-node-placement)) |
 
 ### cloudflared
@@ -115,6 +116,16 @@ curl -s -X PATCH http://127.0.0.1:17420/api/config \
 ```
 
 Operations are `set`, `remove`, `insert` and `reorder`, on dotted `node.toml` paths (`repo[2].egress`). The answer lists the keys it changed and whether they wait for a restart (`restart_required`); the pool, resources and provider models do.
+
+### agentgateway
+The door for outside agents, Claude's custom connectors first: [agentgateway](https://agentgateway.dev) in standalone mode, one process reading `kubernetes/apps/base/agentgateway/config.yaml`. The connector URL is `https://agents.0x69.xyz/mcp`.
+
+- **Sign-in** is Cloudflare Access with **Managed OAuth** turned on in the `agents` application. Access is the OAuth server: it answers an unauthenticated call with a 401 and `resource_metadata`, serves the protected-resource and authorization-server metadata, registers clients (Claude's callback, `https://claude.ai/api/mcp/auth_callback`, is in its allowed redirect URIs) and issues opaque 15-minute tokens with refresh. It forwards each call with its own Access JWT in `Cf-Access-Jwt-Assertion`.
+- **Checks**: cloudflared checks that JWT against the application's AUD, like every Access hostname, and the gateway checks it again (issuer, AUD, signing keys) and admits only the email in its secret. `mcpAuthorization` names every tool a route offers; anything else is hidden and refused. A rate limit applies per user.
+- **Upstreams**: for now one stand-in, a `ping` tool the gateway serves itself from `stub-openapi.json` on a loopback listener, so a connector can be tested end to end. tracon's external lane replaces it once tracon issues a token scoped to that lane; the node's operator token would also answer its own approval cards.
+- **Logs and metrics**: one JSON line per request on stdout (email, MCP method, target, tool, status, duration), and Prometheus metrics on 15020, which VictoriaMetrics scrapes. Logs are not kept beyond the pod's.
+
+Outside this repo: the `agents` Access application (its policy, Managed OAuth settings and AUD tag, which the tunnel config and `config.yaml` must match) and the proxied `agents` tunnel CNAME.
 
 ### Monitoring
 Metrics history for sizing decisions: how much each pod uses against what it reserves, how heavy tracon's harness pods are, and how often and how long the Minecraft server is awake. metrics-server only answers `kubectl top` for the current moment; this keeps 90 days.

@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - networkpolicy.yaml
+  - secret.yaml
+  - deployment.yaml
+  - service.yaml
+# Hash-suffixed, so a config change rolls the pod. agentgateway would reload
+# routes from the mounted file by itself, but its `config:` block is read only
+# at startup, and a roll keeps the two from drifting apart.
+configMapGenerator:
+  - name: agentgateway
+    namespace: agentgateway
+    files:
+      - config.yaml
+      - stub-openapi.json

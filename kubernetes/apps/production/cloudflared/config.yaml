@@ -68,14 +68,13 @@ ingress:
         teamName: 0x69xyz
         audTag:
           - f2e266e57aad30d3edf5d0eee2905a79d148b24bc7d9b2546475ec47efb059c6
-  # The agent gateway's hostname, for Claude's custom connectors. Its Access
-  # application has Managed OAuth on: Access is the OAuth server, answers the
-  # 401 and the discovery documents at the edge, and forwards each call with
-  # the Access JWT, which this checks like any Access hostname. For now it
-  # answers 404 after the check, to test the sign-in before agentgateway
-  # exists behind it.
+  # The agent gateway, for Claude's custom connectors. Its Access application
+  # has Managed OAuth on: Access is the OAuth server, answers the 401 and the
+  # discovery documents at the edge, and forwards each call with the Access
+  # JWT, which this checks like any Access hostname and agentgateway checks
+  # again.
   - hostname: agents.0x69.xyz
-    service: http_status:404
+    service: http://agentgateway.agentgateway.svc.cluster.local
     originRequest:
       access:
         required: true

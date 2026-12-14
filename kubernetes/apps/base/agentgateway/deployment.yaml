@@ -1,0 +1,79 @@
+# agentgateway (https://agentgateway.dev), in standalone mode: one process
+# reading config.yaml, no controller and no CRDs. It is the door for outside
+# agents (Claude's custom connectors first) at agents.0x69.xyz, behind
+# Cloudflare Access with Managed OAuth. It holds no data of its own: request
+# logs go to stdout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentgateway
+  namespace: agentgateway
+spec:
+  # One replica: MCP sessions live in encrypted session tokens, not in the
+  # pod, so a restart or a second replica would resume them, but nothing here
+  # needs a second.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agentgateway
+  template:
+    metadata:
+      labels:
+        app: agentgateway
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agentgateway
+          image: cr.agentgateway.dev/agentgateway:v1.8.1
+          args: ["-f", "/config/config.yaml"]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 4000
+            - name: metrics
+              containerPort: 15020
+            - name: ready
+              containerPort: 15021
+          # SESSION_KEY (`openssl rand -hex 32`) and ALLOWED_EMAIL, the Access
+          # login the gateway admits. The config file takes them by
+          # environment expansion, which has no file form.
+          envFrom:
+            - secretRef:
+                name: agentgateway
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+          # About 20Mi idle in a local run; the maintainers measured 13-17Mi at
+          # 900 requests a second.
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: ready
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: ready
+            initialDelaySeconds: 10
+            periodSeconds: 30
+      volumes:
+        - name: config
+          configMap:
+            name: agentgateway
