@@ -127,3 +127,13 @@ spec:
       ports:
         - protocol: TCP
           port: 8428
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway
+          podSelector:
+            matchLabels:
+              app: agentgateway
+      ports:
+        - protocol: TCP
+          port: 4000

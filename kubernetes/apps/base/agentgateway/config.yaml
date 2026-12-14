@@ -1,0 +1,84 @@
+# agentgateway's config (standalone mode). Route-level settings reload when
+# the file changes; the `config:` block is read only at startup. A dollar-brace
+# variable is expanded from the environment (in comments too, so none here
+# names one), which is how the Secret's values get in.
+config:
+  logging:
+    format: json
+    fields:
+      add:
+        # Who made the call, from the Access JWT. Also logged: jwt.sub, the
+        # MCP method, target and tool name.
+        email: jwt.email
+  session:
+    # Encrypts the MCP session tokens the gateway hands out. Without it they
+    # are only base64, since this file is read-only and no key can be saved.
+    key: ${SESSION_KEY}
+
+binds:
+  # The public listener, reached only by cloudflared.
+  - port: 4000
+    listeners:
+      - routes:
+          # The connector URL is https://agents.0x69.xyz/mcp.
+          - name: mcp
+            matches:
+              - path:
+                  exact: /mcp
+            policies:
+              # Cloudflare Access (Managed OAuth) signs Claude in and forwards
+              # each call with its own JWT in this header. cloudflared already
+              # checked it against the same AUD; this checks it again, so a
+              # missing or loosened Access application fails closed here too.
+              jwtAuth:
+                mode: strict
+                location:
+                  header:
+                    name: Cf-Access-Jwt-Assertion
+                    prefix: ""
+                issuer: https://0x69xyz.cloudflareaccess.com
+                audiences:
+                  - 3624841a02fb13cf0479700258ef8cf754933514af0455964bb255eefe4db23b
+                jwks:
+                  url: https://0x69xyz.cloudflareaccess.com/cdn-cgi/access/certs
+              # Only the operator, whatever the Access policy says.
+              authorization:
+                rules:
+                  - require: jwt.email == "${ALLOWED_EMAIL}"
+              # Each tool the route offers is named here; a tool this list
+              # doesn't allow is hidden from tools/list and refused if called.
+              mcpAuthorization:
+                rules:
+                  - allow: mcp.tool.name == "ping"
+              localRateLimit:
+                - type: requests
+                  maxTokens: 60
+                  tokensPerFill: 1
+                  fillInterval: 1s
+                  key: jwt.sub
+            backends:
+              - mcp:
+                  targets:
+                    # A stand-in until tracon offers a token scoped to its
+                    # external lane: one tool, `ping`, served from the OpenAPI
+                    # schema below by the stub listener on 4001.
+                    - name: stub
+                      openapi:
+                        schema:
+                          file: /config/stub-openapi.json
+                        host: http://127.0.0.1:4001
+  # The stand-in's HTTP side. NetworkPolicy admits nobody to this port; only
+  # the gateway itself calls it.
+  - port: 4001
+    listeners:
+      - routes:
+          - name: stub
+            matches:
+              - path:
+                  exact: /ping
+            policies:
+              directResponse:
+                status: 200
+                headers:
+                  content-type: '"application/json"'
+                bodyExpression: '"{\"pong\":true}"'

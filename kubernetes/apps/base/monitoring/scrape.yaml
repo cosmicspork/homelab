@@ -67,3 +67,9 @@ scrape_configs:
     scrape_interval: 60s
     static_configs:
       - targets: [mc-monitor.minecraft.svc:8080]
+
+  # The agent gateway's own counters: requests by route, status and MCP
+  # method (agentgateway_mcp_requests_total and the HTTP series).
+  - job_name: agentgateway
+    static_configs:
+      - targets: [agentgateway.agentgateway.svc:15020]
