@@ -12,7 +12,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | Storage class | `do-block-storage-retain` (block volumes survive PVC deletion — manual cleanup required) |
 | Backups | VolSync (restic) copies every stateful volume to Cloudflare R2 (see Backups) |
 | Ingress | Cloudflare Tunnel (`cloudflared`, outbound only; no load balancer) for HTTP. The one exception is the Minecraft NodePort (30565), admitted by its own cloud firewall |
-| Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `metrics`, `agents` (with Managed OAuth) and `k8s` (the Kubernetes API) |
+| Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `metrics`, `logs`, `agents` (with Managed OAuth) and `k8s` (the Kubernetes API) |
 | Network | A NetworkPolicy on every app pod (only tracon-node keeps open egress, for its proxies), plus a CiliumNetworkPolicy where a pod needs the API server; Pod Security Admission labels on each app namespace |
 | TLS | Public: Cloudflare edge |
 | GitOps | Flux v2 |
@@ -28,7 +28,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | FreshRSS | `rss.0x69.xyz` | Raw Deployment + PVC |
 | Minecraft (Hearth & Hollow) | `mc.0x69.xyz` (game), `mc-wake.0x69.xyz` | Raw StatefulSet + PVC on a 0-1 node pool, mc-router, wake page |
 | external-dns | n/a | Helm chart (kubernetes-sigs), Cloudflare provider |
-| Monitoring | `metrics.0x69.xyz` | VictoriaMetrics single-node + PVC, kube-state-metrics Helm chart |
+| Monitoring | `metrics.0x69.xyz`, `logs.0x69.xyz` | VictoriaMetrics and VictoriaLogs single-node + PVCs, kube-state-metrics Helm chart, vlagent DaemonSet |
 | pager relay | `pager.0x69.xyz` | Raw Deployment + PVC |
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
@@ -156,6 +156,30 @@ max_over_time(container_memory_working_set_bytes{namespace="tracon-node", contai
 # When the Minecraft server was awake, and who was on
 kube_statefulset_replicas{namespace="minecraft", statefulset="hearth"}
 minecraft_status_players_online_count
+```
+
+### Logs
+Every pod's stdout and stderr, kept 30 days, for reading what happened after the pod that wrote it is gone (the agent gateway's request log above all).
+
+- **vlagent** runs on every node, tainted pools included, in the `log-collector` namespace. It tails each container's log under `/var/log/pods`, follows the kubelet's rotation, and sends each line to VictoriaLogs labelled with `kubernetes.pod_namespace`, `kubernetes.pod_name` and `kubernetes.container_name`. Its read position and send buffer are in `/var/lib/vlagent` on the node, so a restart neither drops nor repeats lines. Reading the node's files needs a hostPath mount, so `log-collector` is the one namespace at Pod Security `privileged`; it holds nothing else, and vlagent's NetworkPolicy lets it reach only DNS, VictoriaLogs and the API server (for pod metadata).
+- **VictoriaLogs** (single-node, in `monitoring`) stores them on the 5Gi `victoria-logs-data` volume: `-retentionPeriod=30d`, and `-retention.maxDiskSpaceUsageBytes` drops the oldest days first if the volume ever nears full. A day of the whole cluster's logs was about 11MiB before compression in December 2026. Not backed up, like metrics.
+
+The query UI is at `https://logs.0x69.xyz/select/vmui`, behind Access, with cloudflared checking the token as for `metrics`. Whoever passes Access can query and ingest; the admin endpoints and `/metrics` need `?authKey=` with the same key as VictoriaMetrics. Outside this repo: the proxied `logs` tunnel CNAME and its Access application.
+
+Starting points (LogsQL):
+
+```
+# The agent gateway's calls, newest first
+kubernetes.pod_namespace:=agentgateway mcp.method.name:* | sort by (_time desc)
+# Errors anywhere in the last hour
+_time:1h error
+# One app's logs
+kubernetes.pod_namespace:=tracon-node
+```
+
+```bash
+kubectl -n monitoring port-forward svc/victoria-logs 9428
+# http://localhost:9428/select/vmui
 ```
 
 ## Repository structure

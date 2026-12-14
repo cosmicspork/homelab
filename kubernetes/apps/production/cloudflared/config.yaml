@@ -10,7 +10,7 @@
 # (then its originRequest.access, below).
 #
 # Access (Zero Trust) sits in front of rss, tracon-node, mc-wake, metrics,
-# agents and k8s, and cloudflared checks each one's Access token itself
+# logs, agents and k8s, and cloudflared checks each one's Access token itself
 # (originRequest.access, the team name plus that application's AUD tag from
 # its overview page). A
 # request without a valid token for that application gets a 403 here, so a
@@ -81,6 +81,14 @@ ingress:
         teamName: 0x69xyz
         audTag:
           - 3624841a02fb13cf0479700258ef8cf754933514af0455964bb255eefe4db23b
+  - hostname: logs.0x69.xyz
+    service: http://victoria-logs.monitoring.svc.cluster.local:9428
+    originRequest:
+      access:
+        required: true
+        teamName: 0x69xyz
+        audTag:
+          - 4987416fd5d765b9f60136954b0f9bccf70f8b6d47db91141e999bc3922e924e
   # The Kubernetes API, for kubectl and flux from addresses the control plane
   # firewall doesn't list. A raw TCP stream: TLS runs end to end between the
   # client and the API server, and the client still authenticates to the API

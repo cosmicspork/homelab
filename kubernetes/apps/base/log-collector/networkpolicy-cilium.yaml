@@ -1,0 +1,18 @@
+# The API server, for pod metadata (see apps/base/monitoring/networkpolicy-cilium.yaml
+# for why this can't be a NetworkPolicy).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: vlagent-apiserver
+  namespace: log-collector
+spec:
+  endpointSelector:
+    matchLabels:
+      app: vlagent
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

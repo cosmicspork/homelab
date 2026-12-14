@@ -1,0 +1,117 @@
+# Logs from every pod, kept 30 days: single-node VictoriaLogs, fed by vlagent
+# (apps/base/log-collector), which tails each node's container logs. Its query
+# UI is at https://logs.0x69.xyz/select/vmui, behind Cloudflare Access.
+#
+# Like VictoriaMetrics it has no login of its own, so whoever passes Access can
+# query and ingest. The admin endpoints (delete, flags, flush, merge, partition
+# management, pprof, new-stream logging, /metrics) need ?authKey= with the same key as
+# VictoriaMetrics' (secret.yaml).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoria-logs
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: victoria-logs
+  # Recreate: the data volume is ReadWriteOnce.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: victoria-logs
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: victoria-logs
+          image: victoriametrics/victoria-logs:v1.56.0
+          args:
+            - -storageDataPath=/storage
+            - -retentionPeriod=30d
+            # Drops the oldest days before the 5Gi volume fills, whatever the
+            # age limit says. A day of every pod's logs was about 11MiB before
+            # compression in December 2026, so this is headroom, not the plan.
+            - -retention.maxDiskSpaceUsageBytes=4500MiB
+            - -httpListenAddr=:9428
+            - -deleteAuthKey=file:///etc/victoria-metrics-auth/admin-key
+            - -flagsAuthKey=file:///etc/victoria-metrics-auth/admin-key
+            - -forceFlushAuthKey=file:///etc/victoria-metrics-auth/admin-key
+            - -forceMergeAuthKey=file:///etc/victoria-metrics-auth/admin-key
+            - -logNewStreamsAuthKey=file:///etc/victoria-metrics-auth/admin-key
+            - -metricsAuthKey=file:///etc/victoria-metrics-auth/admin-key
+            - -partitionManageAuthKey=file:///etc/victoria-metrics-auth/admin-key
+            - -pprofAuthKey=file:///etc/victoria-metrics-auth/admin-key
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 9428
+          volumeMounts:
+            - name: data
+              mountPath: /storage
+            - name: auth
+              mountPath: /etc/victoria-metrics-auth
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: victoria-logs-data
+        - name: auth
+          secret:
+            secretName: victoria-metrics-auth
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-logs
+  namespace: monitoring
+spec:
+  selector:
+    app: victoria-logs
+  ports:
+    - name: http
+      port: 9428
+      targetPort: 9428
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: victoria-logs-data
+  namespace: monitoring
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: do-block-storage-retain
+  resources:
+    requests:
+      storage: 5Gi

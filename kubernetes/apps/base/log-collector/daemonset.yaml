@@ -1,0 +1,64 @@
+# vlagent on every node, the minecraft pool's included while it exists: it
+# finds each container's log under /var/log/pods, follows it across the
+# kubelet's rotation, and sends every line to VictoriaLogs (monitoring) with
+# the pod's namespace, name and container. Its read position and send buffer
+# live in a node directory, so a restart neither drops nor repeats lines.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: vlagent
+  namespace: log-collector
+  annotations:
+    ignore-check.kube-linter.io/run-as-non-root: The kubelet writes /var/log/pods readable by root only.
+    ignore-check.kube-linter.io/sensitive-host-mounts: Reading /var/log on the node is the job; mounted read-only.
+spec:
+  selector:
+    matchLabels:
+      app: vlagent
+  template:
+    metadata:
+      labels:
+        app: vlagent
+    spec:
+      serviceAccountName: vlagent
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      # Every node, tainted pools included (minecraft-premium is
+      # workload=minecraft:NoSchedule).
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: vlagent
+          image: victoriametrics/vlagent:v1.56.0
+          args:
+            - -kubernetesCollector
+            - -loggerFormat=json
+            - -remoteWrite.url=http://victoria-logs.monitoring.svc:9428/insert/native
+            - -tmpDataPath=/var/lib/vlagent
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              # Root owns the log files, so reading them needs no capability.
+              drop: ["ALL"]
+          volumeMounts:
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/vlagent
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: varlog
+          hostPath:
+            path: /var/log
+        - name: state
+          hostPath:
+            path: /var/lib/vlagent
+            type: DirectoryOrCreate
