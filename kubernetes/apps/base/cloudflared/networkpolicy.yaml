@@ -130,6 +130,16 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: victoria-logs
+      ports:
+        - protocol: TCP
+          port: 9428
+    - to:
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: agentgateway
           podSelector:
             matchLabels:

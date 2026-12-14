@@ -1,0 +1,9 @@
+# privileged, the one namespace that is: vlagent reads each node's container
+# logs through a hostPath mount, which restricted and baseline both forbid.
+# Nothing else runs here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: log-collector
+  labels:
+    pod-security.kubernetes.io/enforce: privileged

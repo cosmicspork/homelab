@@ -8,6 +8,7 @@ resources:
   - secret.yaml
   - pvc.yaml
   - victoria-metrics.yaml
+  - victoria-logs.yaml
   - helmrepository.yaml
   - kube-state-metrics.yaml
 # Hash-suffixed, so a scrape change rolls VictoriaMetrics on the next
