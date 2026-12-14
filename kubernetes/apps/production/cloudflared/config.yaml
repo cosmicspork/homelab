@@ -9,8 +9,8 @@
 # application in Zero Trust unless the app is meant to be reachable without one
 # (then its originRequest.access, below).
 #
-# Access (Zero Trust) sits in front of rss, tracon-node, mc-wake, metrics and
-# k8s, and cloudflared checks each one's Access token itself
+# Access (Zero Trust) sits in front of rss, tracon-node, mc-wake, metrics,
+# agents and k8s, and cloudflared checks each one's Access token itself
 # (originRequest.access, the team name plus that application's AUD tag from
 # its overview page). A
 # request without a valid token for that application gets a 403 here, so a
@@ -68,6 +68,20 @@ ingress:
         teamName: 0x69xyz
         audTag:
           - f2e266e57aad30d3edf5d0eee2905a79d148b24bc7d9b2546475ec47efb059c6
+  # The agent gateway's hostname, for Claude's custom connectors. Its Access
+  # application has Managed OAuth on: Access is the OAuth server, answers the
+  # 401 and the discovery documents at the edge, and forwards each call with
+  # the Access JWT, which this checks like any Access hostname. For now it
+  # answers 404 after the check, to test the sign-in before agentgateway
+  # exists behind it.
+  - hostname: agents.0x69.xyz
+    service: http_status:404
+    originRequest:
+      access:
+        required: true
+        teamName: 0x69xyz
+        audTag:
+          - 3624841a02fb13cf0479700258ef8cf754933514af0455964bb255eefe4db23b
   # The Kubernetes API, for kubectl and flux from addresses the control plane
   # firewall doesn't list. A raw TCP stream: TLS runs end to end between the
   # client and the API server, and the client still authenticates to the API
