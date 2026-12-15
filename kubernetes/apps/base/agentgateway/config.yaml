@@ -45,40 +45,37 @@ binds:
               authorization:
                 rules:
                   - require: jwt.email == "${ALLOWED_EMAIL}"
-              # Each tool the route offers is named here; a tool this list
-              # doesn't allow is hidden from tools/list and refused if called.
-              mcpAuthorization:
-                rules:
-                  - allow: mcp.tool.name == "ping"
               localRateLimit:
                 - type: requests
                   maxTokens: 60
                   tokensPerFill: 1
                   fillInterval: 1s
                   key: jwt.sub
+              # Every call to tracon carries a token this gateway signs, which
+              # the node checks against [[remote.gateway]] "homelab"'s public
+              # key (on its state volume). agentgateway v1.8.1 signs static
+              # claims only, so every agent here is one subject, `claude`; the
+              # node lists it as the lane remote:homelab/claude. The ttl stays
+              # under the node's max_ttl_secs (300): the gateway signs exp - iat
+              # as the ttl plus 10s.
+              backendAuth:
+                jwtSign:
+                  signingKey:
+                    file: /keys/tracon-homelab.key.pem
+                  alg: ES256
+                  claims:
+                    iss: agentgateway-homelab
+                    aud: tracon-remote
+                    sub: claude
+                  ttl: 240s
             backends:
               - mcp:
                   targets:
-                    # A stand-in until tracon offers a token scoped to its
-                    # external lane: one tool, `ping`, served from the OpenAPI
-                    # schema below by the stub listener on 4001.
-                    - name: stub
-                      openapi:
-                        schema:
-                          file: /config/stub-openapi.json
-                        host: http://127.0.0.1:4001
-  # The stand-in's HTTP side. NetworkPolicy admits nobody to this port; only
-  # the gateway itself calls it.
-  - port: 4001
-    listeners:
-      - routes:
-          - name: stub
-            matches:
-              - path:
-                  exact: /ping
-            policies:
-              directResponse:
-                status: 200
-                headers:
-                  content-type: '"application/json"'
-                bodyExpression: '"{\"pong\":true}"'
+                    # The node's door for remote agents on the personal
+                    # channel ([remote] listen). It offers content tools only
+                    # (issues, documents, memories, work items, plugin tools),
+                    # and its signed policy decides each call, so every tool it
+                    # lists passes here.
+                    - name: tracon
+                      mcp:
+                        host: http://tracon-node.tracon-node.svc.cluster.local:7427/mcp/remote/personal
