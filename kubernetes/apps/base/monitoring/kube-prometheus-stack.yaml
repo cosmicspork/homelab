@@ -141,6 +141,10 @@ spec:
       # Secrets in this namespace only, so a Role is enough.
       rbac:
         namespaced: true
+      # The stack's default is every namespace, which a Role cannot list.
+      sidecar:
+        dashboards:
+          searchNamespace: monitoring
       admin:
         existingSecret: grafana-admin
         userKey: admin-user
