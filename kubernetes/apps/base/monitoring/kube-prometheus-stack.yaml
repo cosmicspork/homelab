@@ -1,4 +1,4 @@
-# Metrics, alerting and dashboards: the Prometheus Operator, one Prometheus,
+# Metrics, alerting and dashboards (logs are loki.yaml): the Prometheus Operator, one Prometheus,
 # one Alertmanager, Grafana, kube-state-metrics and node-exporter, with the
 # chart's own alert rules and dashboards.
 #
@@ -168,6 +168,13 @@ spec:
       testFramework:
         enabled: false
       defaultDashboardsTimezone: browser
+      # Prometheus and Alertmanager are added by the chart. Loki is a release
+      # of its own (loki.yaml).
+      additionalDataSources:
+        - name: Loki
+          type: loki
+          access: proxy
+          url: http://loki.monitoring.svc:3100
       grafana.ini:
         server:
           root_url: https://grafana.0x69.xyz
@@ -199,9 +206,10 @@ spec:
       resources:
         requests:
           cpu: 20m
-          memory: 128Mi
+          memory: 256Mi
         limits:
-          memory: 384Mi
+          # It idles near 280Mi with the bundled dashboards loaded.
+          memory: 640Mi
 
     kube-state-metrics:
       # The chart builds its ClusterRole from this list, so leaving out

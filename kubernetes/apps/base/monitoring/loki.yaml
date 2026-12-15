@@ -1,0 +1,114 @@
+# Logs from every pod, kept 30 days: Loki as one process ("single binary"),
+# with chunks and index on its own volume, fed by Alloy
+# (apps/base/log-collector), which tails each node's container logs. Grafana
+# reads it as a data source; it has no hostname and no login of its own, and
+# only Alloy, Grafana and Prometheus can reach it (networkpolicy.yaml).
+#
+# The chart is built for a cluster of Loki parts on object storage; everything
+# switched off below is a piece of that which one small node has no use for.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: loki
+      version: 7.7.0
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+        namespace: flux-system
+      interval: 24h
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    cleanupOnFail: true
+    remediation:
+      strategy: rollback
+      retries: 3
+  values:
+    deploymentMode: SingleBinary
+    fullnameOverride: loki
+    loki:
+      # One tenant, and the NetworkPolicy decides who may ask.
+      auth_enabled: false
+      commonConfig:
+        replication_factor: 1
+      storage:
+        type: filesystem
+      schemaConfig:
+        configs:
+          - from: "2026-12-01"
+            store: tsdb
+            object_store: filesystem
+            schema: v13
+            index:
+              prefix: index_
+              period: 24h
+      # The compactor deletes what is older than this. A day of the whole
+      # cluster's logs was about 11MiB before compression in December 2026,
+      # so 30 days sit well inside the 5Gi volume.
+      limits_config:
+        retention_period: 720h
+      compactor:
+        retention_enabled: true
+        delete_request_store: filesystem
+      analytics:
+        reporting_enabled: false
+      # The chart leaves the seccomp profile unset, which the namespace's
+      # restricted Pod Security level refuses.
+      podSecurityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+    singleBinary:
+      replicas: 1
+      persistence:
+        storageClass: do-block-storage-retain
+        size: 5Gi
+      resources:
+        requests:
+          cpu: 25m
+          memory: 192Mi
+        limits:
+          memory: 768Mi
+    read:
+      replicas: 0
+    write:
+      replicas: 0
+    backend:
+      replicas: 0
+    # An nginx in front of the Loki parts; with one part, clients use its
+    # Service directly.
+    gateway:
+      enabled: false
+    # Memcached, sized for a cluster (the chunk cache alone reserves
+    # gigabytes).
+    chunksCache:
+      enabled: false
+    resultsCache:
+      enabled: false
+    lokiCanary:
+      enabled: false
+    test:
+      enabled: false
+    # Loads alerting rules from ConfigMaps and Secrets across the cluster,
+    # which needs a ClusterRole to read them. No log-based rules yet.
+    sidecar:
+      rules:
+        enabled: false
+    # With the sidecar off there is nothing to grant; this keeps the chart
+    # from creating an empty ClusterRole.
+    rbac:
+      namespaced: true
+    monitoring:
+      serviceMonitor:
+        enabled: true

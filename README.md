@@ -12,7 +12,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | Storage class | `do-block-storage-retain` (block volumes survive PVC deletion — manual cleanup required) |
 | Backups | VolSync (restic) copies every stateful volume to Cloudflare R2 (see Backups) |
 | Ingress | Cloudflare Tunnel (`cloudflared`, outbound only; no load balancer) for HTTP. The one exception is the Minecraft NodePort (30565), admitted by its own cloud firewall |
-| Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `grafana`, `logs`, `agents` (with Managed OAuth) and `k8s` (the Kubernetes API) |
+| Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `grafana`, `agents` (with Managed OAuth) and `k8s` (the Kubernetes API) |
 | Network | A NetworkPolicy on every app pod (only tracon-node keeps open egress, for its proxies), plus a CiliumNetworkPolicy where a pod needs the API server; Pod Security Admission labels on each app namespace |
 | TLS | Public: Cloudflare edge |
 | GitOps | Flux v2 |
@@ -28,7 +28,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | FreshRSS | `rss.0x69.xyz` | Raw Deployment + PVC |
 | Minecraft (Hearth & Hollow) | `mc.0x69.xyz` (game), `mc-wake.0x69.xyz` | Raw StatefulSet + PVC on a 0-1 node pool, mc-router, wake page |
 | external-dns | n/a | Helm chart (kubernetes-sigs), Cloudflare provider |
-| Monitoring | `grafana.0x69.xyz`, `logs.0x69.xyz` | kube-prometheus-stack Helm chart (Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter) + PVCs; VictoriaLogs single-node + PVC, vlagent DaemonSet |
+| Monitoring | `grafana.0x69.xyz` | kube-prometheus-stack Helm chart (Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter), Loki and Alloy Helm charts, PVCs |
 | pager relay | `pager.0x69.xyz` | Raw Deployment + PVC |
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
@@ -134,7 +134,7 @@ Metrics, alerts and dashboards from the [kube-prometheus-stack](https://github.c
 - **Prometheus** scrapes every 30 s and stores 90 days, or 4 GB if that comes first, on a 5Gi volume. Its targets: each kubelet and its cAdvisor (per-container CPU, memory, network, disk), kube-state-metrics, node-exporter, CoreDNS, the stack's own parts, and whatever an app declares. It scrapes kubelets directly with `nodes/metrics`, not through the API server's node proxy, which would need `nodes/proxy`. The control plane is DigitalOcean's and cannot be scraped, so those targets and their rules are off.
 - **The Prometheus Operator** turns objects into Prometheus' config. An app that exposes metrics keeps a `ServiceMonitor` beside its Service (`minecraft/mc-monitor.yaml`, `agentgateway/service.yaml`), and one that wants an alert keeps a `PrometheusRule` the same way; Prometheus picks up every one in the cluster, whatever its labels. The scrape also needs an ingress rule in the app's NetworkPolicy and an egress rule in `monitoring/networkpolicy.yaml`. The operator's CRDs are a release of their own under `infrastructure/controllers/prometheus-operator-crds`, so that the apps Kustomization never meets a kind the cluster does not know; keep it at the operator version the stack ships.
 - **Alertmanager** mails every alert through Mailgun, grouped by namespace and alert name, and again when it resolves. Its whole config is the SOPS secret `monitoring/alertmanager-secret.yaml`, because it holds the SMTP login and the address. The chart's rules are on except the control plane's; `Watchdog`, which fires all the time to prove the path works, is routed nowhere. Silences live in the pod and are lost on a restart.
-- **Grafana** is the only one with a hostname: `https://grafana.0x69.xyz`, behind Access. It has Prometheus and Alertmanager as data sources and the chart's dashboards (cluster, namespace, pod, node, the stack itself). Dashboards made in the UI are on a 1Gi volume.
+- **Grafana** is the only one with a hostname: `https://grafana.0x69.xyz`, behind Access. It has Prometheus, Alertmanager and Loki (see Logs) as data sources and the chart's dashboards (cluster, namespace, pod, node, the stack itself). Dashboards made in the UI are on a 1Gi volume.
 - **kube-state-metrics** turns object state into series: requests and limits, restarts, phases, replica counts, and labels (`kube_pod_labels`, limited to `app` and the `tracon.dev/*` keys; `kube_node_labels`, limited to the node pool).
 - **node-exporter** runs on every node, tainted pools included, for host CPU, memory, disk and network. It needs the host's `/proc`, `/sys`, root filesystem, network and PID namespace, so it has a namespace of its own, `node-exporter`, at Pod Security `privileged`.
 - **mc-monitor** lives in the `minecraft` namespace (see above).
@@ -169,25 +169,27 @@ ALERTS{alertstate="firing"}
 ### Logs
 Every pod's stdout and stderr, kept 30 days, for reading what happened after the pod that wrote it is gone (the agent gateway's request log above all).
 
-- **vlagent** runs on every node, tainted pools included, in the `log-collector` namespace. It tails each container's log under `/var/log/pods`, follows the kubelet's rotation, and sends each line to VictoriaLogs labelled with `kubernetes.pod_namespace`, `kubernetes.pod_name` and `kubernetes.container_name`. Its read position and send buffer are in `/var/lib/vlagent` on the node, so a restart neither drops nor repeats lines. Reading the node's files needs a hostPath mount, so `log-collector` is the one namespace at Pod Security `privileged`; it holds nothing else, and vlagent's NetworkPolicy lets it reach only DNS, VictoriaLogs and the API server (for pod metadata).
-- **VictoriaLogs** (single-node, in `monitoring`) stores them on the 5Gi `victoria-logs-data` volume: `-retentionPeriod=30d`, and `-retention.maxDiskSpaceUsageBytes` drops the oldest days first if the volume ever nears full. A day of the whole cluster's logs was about 11MiB before compression in December 2026. Not backed up, like metrics.
+- **Alloy** runs on every node, tainted pools included, in the `log-collector` namespace. It asks the API server which pods are on its node, tails their files under `/var/log/pods`, follows the kubelet's rotation, and sends each line to Loki labelled with `namespace`, `pod`, `container` and `app` (the pod's `app.kubernetes.io/name` label, or else `app`). Its read positions are in `/var/lib/alloy` on the node, so a restart neither drops nor repeats lines. Reading the node's files needs a hostPath mount and root, so `log-collector` is at Pod Security `privileged`; it holds nothing else, and Alloy's NetworkPolicy lets it reach only DNS, Loki and the API server (for pod metadata).
+- **Loki** (one process, in `monitoring`) stores them on a 5Gi volume and drops what is older than 30 days. A day of the whole cluster's logs was about 11MiB before compression in December 2026. Not backed up, like metrics. It has no hostname and no login: only Alloy, Grafana and Prometheus can reach it.
 
-The query UI is at `https://logs.0x69.xyz/select/vmui`, behind Access, with cloudflared checking the token as for `grafana`. VictoriaLogs has no login of its own, so whoever passes Access can query and ingest; the admin endpoints and `/metrics` need `?authKey=` with the key in `monitoring/secret.yaml`. Outside this repo: the proxied `logs` tunnel CNAME and its Access application.
-
-Starting points (LogsQL):
+Read them in Grafana: Explore, data source Loki, or the Logs drilldown. Starting points (LogQL):
 
 ```
-# The agent gateway's calls, newest first
-kubernetes.pod_namespace:=agentgateway mcp.method.name:* | sort by (_time desc)
-# Errors anywhere in the last hour
-_time:1h error
+# The agent gateway's calls
+{namespace="agentgateway"} | json | mcp_method_name != ""
+# Errors anywhere
+{namespace=~".+"} |~ "(?i)error"
 # One app's logs
-kubernetes.pod_namespace:=tracon-node
+{namespace="tracon-node"}
+# Lines per namespace, as a rate
+sum by (namespace) (rate({namespace=~".+"}[5m]))
 ```
+
+To skip Grafana:
 
 ```bash
-kubectl -n monitoring port-forward svc/victoria-logs 9428
-# http://localhost:9428/select/vmui
+kubectl -n monitoring port-forward svc/loki 3100
+curl -G localhost:3100/loki/api/v1/query_range --data-urlencode 'query={namespace="tracon-node"}'
 ```
 
 ## Repository structure
@@ -211,7 +213,7 @@ kubernetes/
       freshrss/
       minecraft/             # Hearth & Hollow server, mc-router, the wake page and mc-monitor
       external-dns/          # Cloudflare DNS records for NodePort Services
-      monitoring/            # kube-prometheus-stack (Prometheus, Alertmanager, Grafana), VictoriaLogs
+      monitoring/            # kube-prometheus-stack (Prometheus, Alertmanager, Grafana), Loki
       pager/                 # pager's relay
       svastha-relay/
       svastha-node/
@@ -286,7 +288,7 @@ Each app's `backup.yaml` holds its ReplicationSource and a `volsync-mover` Netwo
 | `pager`, `freshrss`, `tracon-node` | daily, staggered 03:20 to 03:45 | Snapshot | 7 daily, 4 weekly, 6 monthly |
 | `immich/immich-postgres-data-v2` | daily 03:30, after Immich's own 02:00 dump into the library | Snapshot | 7 daily, 4 weekly |
 
-Not backed up: Prometheus' and Grafana's volumes in `monitoring` (losing metrics history on a move is acceptable; a dashboard made in Grafana's UI and worth keeping should be exported into a ConfigMap).
+Not backed up: Prometheus', Loki's and Grafana's volumes in `monitoring` (losing metrics history on a move is acceptable; a dashboard made in Grafana's UI and worth keeping should be exported into a ConfigMap).
 
 - **Consistency**: a `Snapshot` run snapshots the volume (VolumeSnapshotClass `do-block-storage`), backs up a clone of the snapshot and deletes both, so the copy is crash-consistent and the app keeps running. DigitalOcean bills the snapshot and the clone at least $0.01 each however briefly they exist, so every such run costs about $0.02 (hourly runs on seven volumes came to about $3 a day). A `Direct` run makes neither: the mover mounts the live volume on the app's node (VolSync copies the app pod's node and tolerations), so it costs nothing per run but reads files while the app may be writing them. Direct is for volumes where that is safe: write-once media, files replaced whole by rename, and a Minecraft world that is complete on disk whenever the server sleeps. Databases stay on Snapshot: SQLite (pager, FreshRSS, tracon) and Postgres can restore corrupt from a live copy, so those run once a day. Restic's 1Gi cache uses `do-block-storage`, not the retain class, so it doesn't outlive its source. Each run attaches extra volumes to the node, which is why the schedules are staggered (a DOKS node takes 15). With a single worker node a Direct mover always shares the app's node; with more, a pod rescheduled onto another node while a mover holds its volume waits for the run to finish.
 - **Permissions**: in `restricted` namespaces the mover runs as the app's own user, with `fsGroup` and `OnRootMismatch` so the cache volume is writable without a recursive chown of the data. `immich` and `freshrss` (baseline, root-owned files) allow privileged movers through a namespace annotation: root with DAC_OVERRIDE, CHOWN and FOWNER, which baseline permits.
