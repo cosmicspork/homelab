@@ -1,0 +1,245 @@
+# Metrics, alerting and dashboards: the Prometheus Operator, one Prometheus,
+# one Alertmanager, Grafana, kube-state-metrics and node-exporter, with the
+# chart's own alert rules and dashboards.
+#
+# The operator's CRDs are a release of their own
+# (infrastructure/controllers/prometheus-operator-crds), so apps can keep a
+# ServiceMonitor or PrometheusRule beside their manifests. Prometheus picks up
+# every one in the cluster, whatever its labels (the *NilUsesHelmValues
+# settings below).
+#
+# Grafana is the only way in from outside, at https://grafana.0x69.xyz behind
+# Cloudflare Access. Prometheus and Alertmanager have no hostname; Grafana
+# queries them over the cluster network, and their own pages are a
+# port-forward away (README).
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: kube-prometheus-stack
+  namespace: monitoring
+spec:
+  interval: 1h
+  # The first install pulls six images and waits for two volumes.
+  timeout: 10m
+  chart:
+    spec:
+      chart: kube-prometheus-stack
+      version: 96.2.2
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+        namespace: flux-system
+      interval: 24h
+  install:
+    remediation:
+      retries: 3
+  upgrade:
+    cleanupOnFail: true
+    remediation:
+      strategy: rollback
+      retries: 3
+  values:
+    crds:
+      enabled: false
+
+    # DigitalOcean runs the control plane, so its parts cannot be scraped
+    # from here, and kube-proxy is replaced by Cilium. Each is switched off
+    # together with its rules, or the rules would fire for a target that was
+    # never there. The API server does serve /metrics, but its histograms are
+    # most of a small cluster's series for alerts nobody here can act on.
+    kubeApiServer:
+      enabled: false
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeEtcd:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    defaultRules:
+      rules:
+        etcd: false
+        kubeApiserverAvailability: false
+        kubeApiserverBurnrate: false
+        kubeApiserverHistogram: false
+        kubeApiserverSlos: false
+        kubeControllerManager: false
+        kubeProxy: false
+        kubeSchedulerAlerting: false
+        kubeSchedulerRecording: false
+        windows: false
+      # Both ask whether the cluster could lose a node and still fit its
+      # requests. With one general node the answer is always no.
+      disabled:
+        KubeCPUOvercommit: true
+        KubeMemoryOvercommit: true
+
+    prometheusOperator:
+      # No admission webhook: the API server is outside the cluster network,
+      # and letting it in to validate rules is not worth a hole in the
+      # default-deny policy. A malformed rule shows in the operator's log and
+      # as PrometheusRuleFailures instead of being refused on apply. Without
+      # the webhook nothing issues the operator a certificate, so it serves
+      # its metrics over plain HTTP.
+      admissionWebhooks:
+        enabled: false
+      tls:
+        enabled: false
+      resources:
+        requests:
+          cpu: 10m
+          memory: 64Mi
+        limits:
+          memory: 192Mi
+
+    prometheus:
+      prometheusSpec:
+        scrapeInterval: 30s
+        evaluationInterval: 30s
+        # Whichever comes first. The size cap leaves the 5Gi volume room for
+        # the write-ahead log and a compaction.
+        retention: 90d
+        retentionSize: 4GB
+        ruleSelectorNilUsesHelmValues: false
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+        probeSelectorNilUsesHelmValues: false
+        scrapeConfigSelectorNilUsesHelmValues: false
+        storageSpec:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: do-block-storage-retain
+              accessModes: ["ReadWriteOnce"]
+              resources:
+                requests:
+                  storage: 5Gi
+        resources:
+          requests:
+            cpu: 50m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+
+    alertmanager:
+      alertmanagerSpec:
+        # Receivers and routes are in alertmanager-secret.yaml.
+        useExistingSecret: true
+        configSecret: alertmanager-config
+        # Silences and the notification log live in the pod: a restart can
+        # repeat a notification, which is cheaper than a volume.
+        resources:
+          requests:
+            cpu: 5m
+            memory: 32Mi
+          limits:
+            memory: 96Mi
+
+    grafana:
+      fullnameOverride: grafana
+      # The sidecars read dashboards and data sources from ConfigMaps and
+      # Secrets in this namespace only, so a Role is enough.
+      rbac:
+        namespaced: true
+      admin:
+        existingSecret: grafana-admin
+        userKey: admin-user
+        passwordKey: admin-password
+      # Dashboards made in the UI are kept on a volume; the bundled ones are
+      # provisioned from ConfigMaps and need none. One pod on a
+      # ReadWriteOnce claim, so the old pod has to go before the new one
+      # starts.
+      persistence:
+        enabled: true
+        storageClassName: do-block-storage-retain
+        size: 1Gi
+      deploymentStrategy:
+        type: Recreate
+      # The chown init container runs as root, which the namespace's
+      # restricted Pod Security level refuses. fsGroup already gives the
+      # volume to Grafana's group.
+      initChownData:
+        enabled: false
+      # The chart's test pod is a Helm test hook nothing here runs.
+      testFramework:
+        enabled: false
+      defaultDashboardsTimezone: browser
+      grafana.ini:
+        server:
+          root_url: https://grafana.0x69.xyz
+        # Sign-in is Cloudflare Access: Grafana verifies the token Access
+        # attaches to every request against the team's keys and signs the
+        # person in under the email in it. Access admits only who its policy
+        # names, and cloudflared has already checked the token's audience, so
+        # whoever arrives is an admin of the one organisation. The login form
+        # stays for a port-forward, which carries no token (grafana-admin).
+        auth.jwt:
+          enabled: true
+          header_name: Cf-Access-Jwt-Assertion
+          email_claim: email
+          username_claim: email
+          jwk_set_url: https://0x69xyz.cloudflareaccess.com/cdn-cgi/access/certs
+          cache_ttl: 60m
+          expect_claims: '{"iss": "https://0x69xyz.cloudflareaccess.com"}'
+          auto_sign_up: true
+        users:
+          auto_assign_org_role: Admin
+        # Nothing here phones home: the pod's only way out is the Access
+        # key set above.
+        analytics:
+          reporting_enabled: false
+          check_for_updates: false
+          check_for_plugin_updates: false
+        news:
+          news_feed_enabled: false
+      resources:
+        requests:
+          cpu: 20m
+          memory: 128Mi
+        limits:
+          memory: 384Mi
+
+    kube-state-metrics:
+      # The chart builds its ClusterRole from this list, so leaving out
+      # configmaps and secrets also keeps it from reading them. Everything
+      # the bundled rules and dashboards read is here.
+      collectors:
+        - cronjobs
+        - daemonsets
+        - deployments
+        - horizontalpodautoscalers
+        - jobs
+        - namespaces
+        - nodes
+        - persistentvolumeclaims
+        - persistentvolumes
+        - poddisruptionbudgets
+        - pods
+        - replicasets
+        - resourcequotas
+        - statefulsets
+      # kube_pod_labels and kube_node_labels carry only the labels named
+      # here. The tracon.dev keys tie a harness pod's usage to its session
+      # and the kind of work it ran; the node pool label groups nodes.
+      metricLabelsAllowlist:
+        - pods=[app,app.kubernetes.io/name,tracon.dev/role,tracon.dev/session,tracon.dev/kind,tracon.dev/sizing,tracon.dev/repo,tracon.dev/channel,tracon.dev/harness,tracon.dev/phase]
+        - nodes=[doks.digitalocean.com/node-pool]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 48Mi
+        limits:
+          memory: 128Mi
+
+    # Reads the node's /proc, /sys and root filesystem and shares its network
+    # and PID namespaces, none of which the restricted level allows, so it
+    # gets a namespace of its own at privileged. It runs on every node,
+    # tainted pools included (the chart tolerates every taint).
+    prometheus-node-exporter:
+      namespaceOverride: node-exporter
+      resources:
+        requests:
+          cpu: 10m
+          memory: 24Mi
+        limits:
+          memory: 64Mi

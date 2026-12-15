@@ -1,0 +1,38 @@
+# The Prometheus Operator's CRDs (ServiceMonitor, PodMonitor, PrometheusRule,
+# ScrapeConfig, Prometheus, Alertmanager and the rest), apart from the
+# operator itself. They are here, not in the kube-prometheus-stack release
+# (apps/base/monitoring, which sets crds.enabled: false), because apps keep
+# their ServiceMonitors and rules beside their own manifests: the apps
+# Kustomization would fail its dry run on a kind the cluster does not know
+# yet, and it waits for this one to be ready.
+#
+# Keep this chart's app version at the operator version kube-prometheus-stack
+# ships (its appVersion); a stack bump that moves the operator moves this too.
+# Cluster-scoped objects only, so the release's namespace is just where Helm
+# keeps its record.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: prometheus-operator-crds
+  namespace: flux-system
+spec:
+  interval: 1h
+  chart:
+    spec:
+      chart: prometheus-operator-crds
+      version: 33.0.2
+      sourceRef:
+        kind: HelmRepository
+        name: prometheus-community
+        namespace: flux-system
+      interval: 24h
+  install:
+    crds: CreateReplace
+    remediation:
+      retries: 3
+  upgrade:
+    crds: CreateReplace
+    cleanupOnFail: true
+    remediation:
+      strategy: rollback
+      retries: 3

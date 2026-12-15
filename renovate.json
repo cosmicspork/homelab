@@ -53,6 +53,13 @@
       "groupName": "immich chart"
     },
     {
+      "description": "The operator's CRDs are a chart of their own and must match the operator the stack ships, so the two arrive in one PR and a person checks the versions agree",
+      "matchManagers": ["flux"],
+      "matchPackageNames": ["kube-prometheus-stack", "prometheus-operator-crds"],
+      "groupName": "prometheus stack",
+      "automerge": false
+    },
+    {
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true,
       "minimumReleaseAge": "3 days"

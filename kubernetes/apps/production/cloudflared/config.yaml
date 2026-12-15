@@ -9,7 +9,7 @@
 # application in Zero Trust unless the app is meant to be reachable without one
 # (then its originRequest.access, below).
 #
-# Access (Zero Trust) sits in front of rss, tracon-node, mc-wake, metrics,
+# Access (Zero Trust) sits in front of rss, tracon-node, mc-wake, grafana,
 # logs, agents and k8s, and cloudflared checks each one's Access token itself
 # (originRequest.access, the team name plus that application's AUD tag from
 # its overview page). A
@@ -60,14 +60,14 @@ ingress:
         teamName: 0x69xyz
         audTag:
           - 377215d1f0dfd52bbd9949519e6c9d00ad5f02a63c53762a3b3a31e0ca88b9af
-  - hostname: metrics.0x69.xyz
-    service: http://victoria-metrics.monitoring.svc.cluster.local:8428
+  - hostname: grafana.0x69.xyz
+    service: http://grafana.monitoring.svc.cluster.local
     originRequest:
       access:
         required: true
         teamName: 0x69xyz
         audTag:
-          - f2e266e57aad30d3edf5d0eee2905a79d148b24bc7d9b2546475ec47efb059c6
+          - 89ff2d704a86b460218e96abeb9231035e7a16023061294a0b09b9443d5a72c1
   # The agent gateway, for Claude's custom connectors. Its Access application
   # has Managed OAuth on: Access is the OAuth server, answers the 401 and the
   # discovery documents at the edge, and forwards each call with the Access

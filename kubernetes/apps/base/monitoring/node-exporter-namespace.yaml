@@ -1,0 +1,12 @@
+# node-exporter's own namespace: it mounts the node's /proc, /sys and root
+# filesystem and shares its network and PID namespaces, so it cannot run at
+# the restricted level `monitoring` enforces. Nothing else lives here. A
+# NetworkPolicy would not apply to it (it is on the host network); Prometheus
+# reaches it on each node's address, port 9100, which DigitalOcean's firewall
+# does not open to the internet.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: node-exporter
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
