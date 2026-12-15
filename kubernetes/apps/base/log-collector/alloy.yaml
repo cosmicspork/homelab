@@ -132,7 +132,9 @@ spec:
           cpu: 10m
           memory: 64Mi
         limits:
-          memory: 256Mi
+          # It sits at about 185Mi on the general node; the rest is room for
+          # a burst of logs.
+          memory: 384Mi
     configReloader:
       securityContext:
         allowPrivilegeEscalation: false
