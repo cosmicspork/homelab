@@ -4,5 +4,4 @@ resources:
   - namespace.yaml
   - networkpolicy.yaml
   - networkpolicy-cilium.yaml
-  - rbac.yaml
-  - daemonset.yaml
+  - alloy.yaml

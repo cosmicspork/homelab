@@ -5,8 +5,8 @@ resources:
   - node-exporter-namespace.yaml
   - networkpolicy.yaml
   - networkpolicy-cilium.yaml
-  - secret.yaml
   - grafana-secret.yaml
   - alertmanager-secret.yaml
+  - grafana-helmrepository.yaml
   - kube-prometheus-stack.yaml
-  - victoria-logs.yaml
+  - loki.yaml

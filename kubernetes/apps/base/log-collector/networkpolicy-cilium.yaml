@@ -3,12 +3,12 @@
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: vlagent-apiserver
+  name: alloy-apiserver
   namespace: log-collector
 spec:
   endpointSelector:
     matchLabels:
-      app: vlagent
+      app.kubernetes.io/name: alloy
   egress:
     - toEntities:
         - kube-apiserver

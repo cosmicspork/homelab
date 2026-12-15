@@ -1,5 +1,5 @@
-# Default deny; vlagent may only resolve names and send to VictoriaLogs. The
-# API server is in networkpolicy-cilium.yaml.
+# Default deny; Alloy may only resolve names and send to Loki, and Prometheus
+# may scrape it. The API server is in networkpolicy-cilium.yaml.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -12,13 +12,24 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: vlagent
+  name: alloy
   namespace: log-collector
 spec:
   podSelector:
     matchLabels:
-      app: vlagent
+      app.kubernetes.io/name: alloy
   policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 12345
   egress:
     - to:
         - namespaceSelector:
@@ -38,7 +49,7 @@ spec:
               kubernetes.io/metadata.name: monitoring
           podSelector:
             matchLabels:
-              app: victoria-logs
+              app.kubernetes.io/name: loki
       ports:
         - protocol: TCP
-          port: 9428
+          port: 3100

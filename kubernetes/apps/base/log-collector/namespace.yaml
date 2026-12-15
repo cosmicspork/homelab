@@ -1,4 +1,4 @@
-# privileged, the one namespace that is: vlagent reads each node's container
+# privileged, with node-exporter's the only ones that are: Alloy reads each node's container
 # logs through a hostPath mount, which restricted and baseline both forbid.
 # Nothing else runs here.
 apiVersion: v1

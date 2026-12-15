@@ -97,6 +97,23 @@ spec:
         - protocol: TCP
           port: 3000
     - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - protocol: TCP
+          port: 3100
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: log-collector
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy
+      ports:
+        - protocol: TCP
+          port: 12345
+    - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: minecraft
@@ -173,7 +190,7 @@ spec:
           port: 587
 ---
 # In: cloudflared, for grafana.0x69.xyz (behind Access), and Prometheus'
-# scrapes. Out: DNS, its two data sources, and HTTPS for the Access team's
+# scrapes. Out: DNS, its three data sources, and HTTPS for the Access team's
 # signing keys, which it checks every sign-in against. The API server, for the
 # sidecars that load dashboards and data sources, is in
 # networkpolicy-cilium.yaml.
@@ -229,6 +246,13 @@ spec:
         - protocol: TCP
           port: 9093
     - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - protocol: TCP
+          port: 3100
+    - to:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
@@ -283,17 +307,19 @@ spec:
         - protocol: TCP
           port: 8080
 ---
-# In: vlagent on every node (apps/base/log-collector), and cloudflared for
-# logs.0x69.xyz (behind Access). Out: nothing; it only answers.
+# In: Alloy on every node (apps/base/log-collector) pushing lines, Grafana's
+# queries and Prometheus' scrapes, all on 3100, and Loki itself: even as one
+# process it finds its own parts through its Services (memberlist on 7946,
+# the compactor over gRPC on 9095). Out: DNS and itself.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: victoria-logs
+  name: loki
   namespace: monitoring
 spec:
   podSelector:
     matchLabels:
-      app: victoria-logs
+      app.kubernetes.io/name: loki
   policyTypes: ["Ingress", "Egress"]
   ingress:
     - from:
@@ -302,13 +328,48 @@ spec:
               kubernetes.io/metadata.name: log-collector
           podSelector:
             matchLabels:
-              app: vlagent
-        - namespaceSelector:
+              app.kubernetes.io/name: alloy
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: cloudflared
-          podSelector:
+              app.kubernetes.io/name: grafana
+        - podSelector:
             matchLabels:
-              app: cloudflared
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
-          port: 9428
+          port: 3100
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - protocol: TCP
+          port: 3100
+        - protocol: TCP
+          port: 7946
+        - protocol: TCP
+          port: 9095
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: loki
+      ports:
+        - protocol: TCP
+          port: 3100
+        - protocol: TCP
+          port: 7946
+        - protocol: TCP
+          port: 9095
