@@ -6,7 +6,9 @@
 # Access and the node's operator token both have to be passed, since the API
 # refuses anything off-loopback without the token. 7430 is the mesh's home
 # listener, open at the edge like the old hub: it serves only the hub's
-# routes, and each request is signed by a member node.
+# routes, and each request is signed by a member node. 7427 is the door for
+# remote agents, open to agentgateway only; the node also checks the token the
+# gateway signs on every call.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -36,3 +38,13 @@ spec:
           port: 7420
         - protocol: TCP
           port: 7430
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agentgateway
+          podSelector:
+            matchLabels:
+              app: agentgateway
+      ports:
+        - protocol: TCP
+          port: 7427

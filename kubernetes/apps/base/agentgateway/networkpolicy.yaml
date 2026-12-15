@@ -9,10 +9,10 @@ spec:
   policyTypes: ["Ingress", "Egress"]
 ---
 # In: cloudflared on the MCP listener, VictoriaMetrics on the metrics port.
-# The stand-in's port (4001) admits nobody; the gateway calls it over
-# loopback. Out: DNS, and the internet on 443 for the Access signing keys
-# (0x69xyz.cloudflareaccess.com, on Cloudflare's anycast addresses).
-# Upstreams in the cluster get their own rule as they are added.
+# Out: DNS, tracon-node's remote-agent door (7427), and the internet on 443
+# for the Access signing keys (0x69xyz.cloudflareaccess.com, on Cloudflare's
+# anycast addresses). Upstreams in the cluster get their own rule as they are
+# added.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -57,6 +57,16 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tracon-node
+          podSelector:
+            matchLabels:
+              tracon.dev/role: node
+      ports:
+        - protocol: TCP
+          port: 7427
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

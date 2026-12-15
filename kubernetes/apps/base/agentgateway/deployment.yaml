@@ -26,6 +26,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        # Owns the mounted signing key, which only its group may read.
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -54,6 +56,10 @@ spec:
             - name: config
               mountPath: /config
               readOnly: true
+            # The key jwtSign signs tracon's tokens with.
+            - name: tracon-key
+              mountPath: /keys
+              readOnly: true
           # About 20Mi idle in a local run; the maintainers measured 13-17Mi at
           # 900 requests a second.
           resources:
@@ -77,3 +83,7 @@ spec:
         - name: config
           configMap:
             name: agentgateway
+        - name: tracon-key
+          secret:
+            secretName: agentgateway-tracon-key
+            defaultMode: 0440

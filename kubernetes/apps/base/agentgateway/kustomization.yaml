@@ -4,6 +4,7 @@ resources:
   - namespace.yaml
   - networkpolicy.yaml
   - secret.yaml
+  - tracon-key-secret.yaml
   - deployment.yaml
   - service.yaml
 # Hash-suffixed, so a config change rolls the pod. agentgateway would reload
@@ -14,4 +15,3 @@ configMapGenerator:
     namespace: agentgateway
     files:
       - config.yaml
-      - stub-openapi.json

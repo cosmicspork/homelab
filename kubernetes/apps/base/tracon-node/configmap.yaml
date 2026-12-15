@@ -239,6 +239,23 @@ data:
     # Channels > Repositories or with `tracon repo set`; the node refuses a
     # [[repo]] table here for a recorded repository.
 
+    # Agents off this node, through agentgateway in the agentgateway
+    # namespace. 7427, not the documented 7426: that is the sandbox port
+    # here. The gateway's public key is placed on the volume by hand; its
+    # private key is agentgateway's agentgateway-tracon-key Secret.
+    [remote]
+    enabled = true
+    listen = "0.0.0.0:7427"
+
+    [[remote.gateway]]
+    name = "homelab"
+    issuer = "agentgateway-homelab"
+    audience = "tracon-remote"
+    public_key = "/state/config/tracon/secrets/remote/homelab.pem"
+    channels = ["personal"]
+    subjects = ["claude"]
+    max_ttl_secs = 300
+
     # tracon gc --apply once a day. Upgrades leave the old release's served
     # bundle tars behind, which filled the 10Gi volume in December 2026.
     [gc]
