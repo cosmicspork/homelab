@@ -1,4 +1,4 @@
-# Exports the server's status for VictoriaMetrics (apps/base/monitoring):
+# Exports the server's status for Prometheus (apps/base/monitoring):
 # whether it answers, its response time, and players online and max. It pings
 # the hearth Service directly, not mc-router, so its pings never count as a
 # connection that keeps the server awake, and a sleeping server (no
@@ -66,6 +66,8 @@ kind: Service
 metadata:
   name: mc-monitor
   namespace: minecraft
+  labels:
+    app: mc-monitor
 spec:
   selector:
     app: mc-monitor
@@ -73,3 +75,18 @@ spec:
     - name: metrics
       port: 8080
       targetPort: metrics
+---
+# Prometheus (apps/base/monitoring) scrapes the Service above. Once a minute
+# is as often as mc-monitor itself asks the server.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mc-monitor
+  namespace: minecraft
+spec:
+  selector:
+    matchLabels:
+      app: mc-monitor
+  endpoints:
+    - port: metrics
+      interval: 60s

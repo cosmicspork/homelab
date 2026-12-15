@@ -1,9 +1,12 @@
-# The MCP listener for cloudflared, and the metrics port for VictoriaMetrics.
+# The MCP listener for cloudflared, and the metrics port for Prometheus
+# (apps/base/monitoring), which the ServiceMonitor below points it at.
 apiVersion: v1
 kind: Service
 metadata:
   name: agentgateway
   namespace: agentgateway
+  labels:
+    app: agentgateway
 spec:
   selector:
     app: agentgateway
@@ -14,3 +17,15 @@ spec:
     - name: metrics
       port: 15020
       targetPort: 15020
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: agentgateway
+  namespace: agentgateway
+spec:
+  selector:
+    matchLabels:
+      app: agentgateway
+  endpoints:
+    - port: metrics

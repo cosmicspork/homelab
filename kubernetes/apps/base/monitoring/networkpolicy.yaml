@@ -8,30 +8,37 @@ spec:
   podSelector: {}
   policyTypes: ["Ingress", "Egress"]
 ---
-# In: cloudflared, for metrics.0x69.xyz (behind Access). Out: DNS and the
-# scrape targets. The API server and the kubelets are in
-# networkpolicy-cilium.yaml.
+# In: Grafana's queries, and Prometheus itself (it scrapes its own pod and its
+# config reloader). Out: DNS and every scrape target that is a pod. The API
+# server, the kubelets and node-exporter are on node addresses, which only
+# networkpolicy-cilium.yaml can name.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: victoria-metrics
+  name: prometheus
   namespace: monitoring
 spec:
   podSelector:
     matchLabels:
-      app: victoria-metrics
+      app.kubernetes.io/name: prometheus
   policyTypes: ["Ingress", "Egress"]
   ingress:
     - from:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: cloudflared
-          podSelector:
-            matchLabels:
-              app: cloudflared
+              app.kubernetes.io/name: grafana
       ports:
         - protocol: TCP
-          port: 8428
+          port: 9090
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+        - protocol: TCP
+          port: 8080
   egress:
     - to:
         - namespaceSelector:
@@ -45,6 +52,29 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+        # CoreDNS's own metrics.
+        - protocol: TCP
+          port: 9153
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+        - protocol: TCP
+          port: 8080
+    # Alertmanager: alerts and its metrics on 9093, its config reloader on
+    # 8080.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - protocol: TCP
+          port: 9093
+        - protocol: TCP
+          port: 8080
     - to:
         - podSelector:
             matchLabels:
@@ -52,6 +82,20 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    - to:
+        - podSelector:
+            matchLabels:
+              app: kube-prometheus-stack-operator
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+      ports:
+        - protocol: TCP
+          port: 3000
     - to:
         - namespaceSelector:
             matchLabels:
@@ -73,7 +117,153 @@ spec:
         - protocol: TCP
           port: 15020
 ---
-# In: VictoriaMetrics. Out: only the API server (networkpolicy-cilium.yaml).
+# In: Prometheus (alerts and scrapes) and Grafana (silences, alert state).
+# Out: DNS, and the mail submission port for notifications.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: alertmanager
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9093
+        - protocol: TCP
+          port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+      ports:
+        - protocol: TCP
+          port: 9093
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 587
+---
+# In: cloudflared, for grafana.0x69.xyz (behind Access), and Prometheus'
+# scrapes. Out: DNS, its two data sources, and HTTPS for the Access team's
+# signing keys, which it checks every sign-in against. The API server, for the
+# sidecars that load dashboards and data sources, is in
+# networkpolicy-cilium.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflared
+          podSelector:
+            matchLabels:
+              app: cloudflared
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 3000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - protocol: TCP
+          port: 9093
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# In: Prometheus' scrapes. Out: only the API server
+# (networkpolicy-cilium.yaml), where it watches the monitoring objects and
+# writes the StatefulSets and config they call for.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-operator
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app: kube-prometheus-stack-operator
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# In: Prometheus. Out: only the API server (networkpolicy-cilium.yaml).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -88,7 +278,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: victoria-metrics
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
           port: 8080

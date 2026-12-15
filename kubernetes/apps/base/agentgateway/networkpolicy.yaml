@@ -8,7 +8,7 @@ spec:
   podSelector: {}
   policyTypes: ["Ingress", "Egress"]
 ---
-# In: cloudflared on the MCP listener, VictoriaMetrics on the metrics port.
+# In: cloudflared on the MCP listener, Prometheus on the metrics port.
 # Out: DNS, tracon-node's remote-agent door (7427), and the internet on 443
 # for the Access signing keys (0x69xyz.cloudflareaccess.com, on Cloudflare's
 # anycast addresses). Upstreams in the cluster get their own rule as they are
@@ -40,7 +40,7 @@ spec:
               kubernetes.io/metadata.name: monitoring
           podSelector:
             matchLabels:
-              app: victoria-metrics
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
           port: 15020

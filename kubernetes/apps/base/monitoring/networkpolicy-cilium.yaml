@@ -1,17 +1,18 @@
 # What a NetworkPolicy can't name (see
-# apps/base/minecraft/networkpolicy-cilium.yaml). VictoriaMetrics needs the
-# API server for node discovery, and each node's kubelet on 10250: Cilium
-# gives node addresses the host identity (the node it runs on) or
-# remote-node (any other, such as the minecraft pool's), not a CIDR one.
+# apps/base/minecraft/networkpolicy-cilium.yaml). Prometheus needs the API
+# server for service discovery, and on every node the kubelet (10250) and
+# node-exporter (9100, on the host network): Cilium gives node addresses the
+# host identity (the node it runs on) or remote-node (any other, such as the
+# minecraft pool's), not a CIDR one.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: victoria-metrics-cluster
+  name: prometheus-cluster
   namespace: monitoring
 spec:
   endpointSelector:
     matchLabels:
-      app: victoria-metrics
+      app.kubernetes.io/name: prometheus
   egress:
     - toEntities:
         - kube-apiserver
@@ -25,6 +26,42 @@ spec:
       toPorts:
         - ports:
             - port: "10250"
+              protocol: TCP
+            - port: "9100"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: prometheus-operator-apiserver
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app: kube-prometheus-stack-operator
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: grafana-apiserver
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
               protocol: TCP
 ---
 apiVersion: cilium.io/v2

@@ -139,7 +139,7 @@ spec:
         - protocol: TCP
           port: 25565
 ---
-# In: VictoriaMetrics' scrapes. Out: DNS and the server's status port.
+# In: Prometheus' scrapes. Out: DNS and the server's status port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -157,7 +157,7 @@ spec:
               kubernetes.io/metadata.name: monitoring
           podSelector:
             matchLabels:
-              app: victoria-metrics
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
           port: 8080
