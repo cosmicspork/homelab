@@ -54,11 +54,12 @@ spec:
             - name: PROTON_LOCAL_API_API_HOSTS
               value: proton-local-api.proton-local-api.svc.cluster.local,proton-local-api.proton-local-api.svc,proton-local-api.proton-local-api
             # With a write token the API token cannot write, and the write
-            # token cannot read. Writes stay off until this is true.
+            # token cannot read. Only mail-review's draft_save writes, and
+            # tracon lends it the write token only on a call allowed on a card.
             - name: PROTON_LOCAL_API_WRITE_TOKEN_FILE
               value: /run/secrets/write-token
             - name: PROTON_LOCAL_API_ALLOW_WRITES
-              value: "false"
+              value: "true"
           volumeMounts:
             - name: data
               mountPath: /data
