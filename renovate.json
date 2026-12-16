@@ -78,6 +78,11 @@
       "automerge": false
     },
     {
+      "description": "Every restart of proton-local-api is a sealed start that needs someone to unseal it, so its bumps wait to be merged at a keyboard",
+      "matchPackageNames": ["ghcr.io/cosmicspork/proton-local-api"],
+      "automerge": false
+    },
+    {
       "description": "Merging any of these restarts the Minecraft server if it is up, kicking whoever is on, so each waits for a human",
       "matchPackageNames": ["cosmicspork/hearth-and-hollow", "itzg/minecraft-server", "itzg/mc-router"],
       "automerge": false

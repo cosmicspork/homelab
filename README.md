@@ -10,7 +10,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 |---|---|
 | Provider | DigitalOcean Kubernetes, `ams3` (moved from `nyc1` in November 2026, when nyc1 ran out of capacity to replace nodes) |
 | Storage class | `do-block-storage-retain` (block volumes survive PVC deletion — manual cleanup required) |
-| Backups | VolSync (restic) copies every stateful volume to Cloudflare R2 (see Backups) |
+| Backups | VolSync (restic) copies stateful volumes to Cloudflare R2 (see Backups) |
 | Ingress | Cloudflare Tunnel (`cloudflared`, outbound only; no load balancer) for HTTP. The one exception is the Minecraft NodePort (30565), admitted by its own cloud firewall |
 | Auth | Cloudflare Access on `rss`, `tracon-node`, `mc-wake`, `grafana`, `agents` (with Managed OAuth) and `k8s` (the Kubernetes API) |
 | Network | A NetworkPolicy on every app pod (only tracon-node keeps open egress, for its proxies), plus a CiliumNetworkPolicy where a pod needs the API server; Pod Security Admission labels on each app namespace |
@@ -30,6 +30,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | external-dns | n/a | Helm chart (kubernetes-sigs), Cloudflare provider |
 | Monitoring | `grafana.0x69.xyz` | kube-prometheus-stack Helm chart (Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter), Loki and Alloy Helm charts, PVCs |
 | pager relay | `pager.0x69.xyz` | Raw Deployment + PVC |
+| proton-local-api | n/a | Raw Deployment + PVC; a Proton Mail and Calendar API for tracon-node only |
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
 | agentgateway | `agents.0x69.xyz` | Raw Deployment + ConfigMap (standalone mode, no controller) |
@@ -128,6 +129,12 @@ The door for outside agents, Claude's custom connectors first: [agentgateway](ht
 
 Outside this repo: the `agents` Access application (its policy, Managed OAuth settings and AUD tag, which the tunnel config and `config.yaml` must match) and the proxied `agents` tunnel CNAME.
 
+### proton-local-api
+[proton-local-api](https://github.com/cosmicspork/proton-local-api) holds a Proton session and serves its mail and calendar as a JSON API on port 4531, to tracon-node's pod and nothing else (its NetworkPolicy). It has no hostname. Callers send the API token in `Authorization: Bearer` and use a Service name in `PROTON_LOCAL_API_API_HOSTS` (`proton-local-api.proton-local-api.svc.cluster.local:4531`); both tokens are in `secret.yaml`. The write token is mounted, but writes stay off (`PROTON_LOCAL_API_ALLOW_WRITES`).
+
+- **Unsealing** happens on the admin page, which listens on the pod's loopback only: `kubectl -n proton-local-api port-forward deploy/proton-local-api 4530`, then open http://localhost:4530. Keys are only ever in memory, so every start is sealed and the data routes answer 423 until the mailbox password is entered again. The pod never signs in with a password: the session is created at home and its `session.json` copied into `/data/state` with the Deployment scaled to 0. The `ProtonLocalApiStarted` alert mails after each start for that reason, and Renovate's bumps for this image are not automerged, so merge them when you can unseal.
+- **The volume** holds the session and the cache, and is not backed up (see Backups). The service keeps its state in `/data/state`, a directory it creates and sets to 0700 at every start; `fsGroup` lets it create that directory in the volume's root-owned root, so no root container is needed.
+
 ### Monitoring
 Metrics, alerts and dashboards from the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) chart, one release in `monitoring`. It answers sizing questions (how much each pod uses against what it reserves, how heavy tracon's harness pods are, how often the Minecraft server is awake) and mails when something is wrong. metrics-server only answers `kubectl top` for the current moment; this keeps 90 days.
 
@@ -215,6 +222,7 @@ kubernetes/
       external-dns/          # Cloudflare DNS records for NodePort Services
       monitoring/            # kube-prometheus-stack (Prometheus, Alertmanager, Grafana), Loki
       pager/                 # pager's relay
+      proton-local-api/      # Proton mail and calendar API for tracon-node
       svastha-relay/
       svastha-node/
       tracon-node/           # the node and its sandbox RBAC
@@ -226,6 +234,7 @@ kubernetes/
       external-dns/
       monitoring/
       pager/
+      proton-local-api/
       svastha-relay/
       svastha-node/
       tracon-node/
@@ -288,7 +297,7 @@ Each app's `backup.yaml` holds its ReplicationSource and a `volsync-mover` Netwo
 | `pager`, `freshrss`, `tracon-node` | daily, staggered 03:20 to 03:45 | Snapshot | 7 daily, 4 weekly, 6 monthly |
 | `immich/immich-postgres-data-v2` | daily 03:30, after Immich's own 02:00 dump into the library | Snapshot | 7 daily, 4 weekly |
 
-Not backed up: Prometheus', Loki's and Grafana's volumes in `monitoring` (losing metrics history on a move is acceptable; a dashboard made in Grafana's UI and worth keeping should be exported into a ConfigMap).
+Not backed up: Prometheus', Loki's and Grafana's volumes in `monitoring` (losing metrics history on a move is acceptable; a dashboard made in Grafana's UI and worth keeping should be exported into a ConfigMap), and `proton-local-api/proton-local-api-data` (Proton rotates the refresh token on use, so a restored session would not work, and the session is kept out of R2 on purpose; losing it means signing in again).
 
 - **Consistency**: a `Snapshot` run snapshots the volume (VolumeSnapshotClass `do-block-storage`), backs up a clone of the snapshot and deletes both, so the copy is crash-consistent and the app keeps running. DigitalOcean bills the snapshot and the clone at least $0.01 each however briefly they exist, so every such run costs about $0.02 (hourly runs on seven volumes came to about $3 a day). A `Direct` run makes neither: the mover mounts the live volume on the app's node (VolSync copies the app pod's node and tolerations), so it costs nothing per run but reads files while the app may be writing them. Direct is for volumes where that is safe: write-once media, files replaced whole by rename, and a Minecraft world that is complete on disk whenever the server sleeps. Databases stay on Snapshot: SQLite (pager, FreshRSS, tracon) and Postgres can restore corrupt from a live copy, so those run once a day. Restic's 1Gi cache uses `do-block-storage`, not the retain class, so it doesn't outlive its source. Each run attaches extra volumes to the node, which is why the schedules are staggered (a DOKS node takes 15). With a single worker node a Direct mover always shares the app's node; with more, a pod rescheduled onto another node while a mover holds its volume waits for the run to finish.
 - **Permissions**: in `restricted` namespaces the mover runs as the app's own user, with `fsGroup` and `OnRootMismatch` so the cache volume is writable without a recursive chown of the data. `immich` and `freshrss` (baseline, root-owned files) allow privileged movers through a namespace annotation: root with DAC_OVERRIDE, CHOWN and FOWNER, which baseline permits.
@@ -383,7 +392,7 @@ If the cluster needs to be rebuilt from scratch:
    ```
 
 ### Notes on persistent data
-The storage class `do-block-storage-retain` means DigitalOcean block volumes are **not deleted** when their PVC is deleted. On a full cluster rebuild the volumes will still exist in your DO account. To reattach them, recreate the PVs and PVCs with the matching volume IDs before Flux applies. If starting fresh, delete the old volumes in the DO console first to avoid orphaned billing. The R2 backups (see Backups) hold a copy of every stateful volume except the buildkit cache and metrics; to fill a fresh cluster's volumes from them instead, follow [Restoring a cluster](#restoring-a-cluster).
+The storage class `do-block-storage-retain` means DigitalOcean block volumes are **not deleted** when their PVC is deleted. On a full cluster rebuild the volumes will still exist in your DO account. To reattach them, recreate the PVs and PVCs with the matching volume IDs before Flux applies. If starting fresh, delete the old volumes in the DO console first to avoid orphaned billing. The R2 backups (see Backups) hold a copy of every stateful volume except the buildkit cache, metrics and proton-local-api's session; to fill a fresh cluster's volumes from them instead, follow [Restoring a cluster](#restoring-a-cluster).
 
 ## Adding things
 

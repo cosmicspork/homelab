@@ -5,6 +5,7 @@ resources:
   - immich
   - freshrss
   - pager
+  - proton-local-api
   - svastha-relay
   - svastha-node
   - tracon-node
