@@ -233,6 +233,15 @@ data:
     name = "share"
     allow = ["list", "show"]
 
+    # mail-review reads mail through proton-local-api in this cluster, with
+    # the `mail` credential (its API token); draft_save is consequential, so
+    # every draft is a card and only then lent `mail-write`. Its account is in
+    # plugins/data/mail-review/personal/plugin.toml on the state volume.
+    [[plugin]]
+    name = "mail-review"
+    channels = ["personal"]
+    allow = ["status", "folders", "search", "read", "thread"]
+
     # No [[repo]] tables: a repository's setup (build, prepare, checks,
     # egress) is the personal channel's record, signed by the operator key and
     # the same on every node that holds the channel. Change it in Settings >
