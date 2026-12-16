@@ -69,7 +69,14 @@ binds:
                     sub: claude
                   ttl: 240s
             backends:
-              - mcp:
+              - policies:
+                  # agentgateway gives an MCP backend 10s by default, which cuts
+                  # off tracon's long-poll tools (approval_status and the like
+                  # wait up to 45s for a decision) with a 500. 60s leaves room
+                  # for a full wait and the call around it.
+                  http:
+                    requestTimeout: 60s
+                mcp:
                   targets:
                     # The node's door for remote agents on the personal
                     # channel ([remote] listen). It offers content tools only
