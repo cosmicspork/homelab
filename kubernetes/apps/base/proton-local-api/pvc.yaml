@@ -1,0 +1,17 @@
+# The Proton session (its refresh token and the cache). Not backed up by
+# VolSync, on purpose: Proton rotates the refresh token each time it is used,
+# so a restored copy would hold one that no longer works, and keeping the
+# session out of R2 is the point. Losing the volume means signing in again on
+# the admin page.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: proton-local-api-data
+  namespace: proton-local-api
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: do-block-storage-retain
+  resources:
+    requests:
+      storage: 1Gi

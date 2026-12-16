@@ -1,0 +1,27 @@
+# Keys are held only in memory, so every start is a sealed start: the data
+# routes answer 423 until someone unseals on the admin page. The service
+# exports no metrics, so the alert is on the start itself (a merged
+# release, an eviction, a crash). It mails once and resolves after an hour,
+# whether or not it was unsealed. Crash loops and a missing pod are already
+# covered by the chart's KubePodCrashLooping and KubeDeploymentReplicasMismatch.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: proton-local-api
+  namespace: proton-local-api
+spec:
+  groups:
+    - name: proton-local-api
+      rules:
+        - alert: ProtonLocalApiStarted
+          expr: time() - kube_pod_container_state_started{namespace="proton-local-api", container="proton-local-api"} < 3600
+          labels:
+            severity: warning
+          annotations:
+            summary: proton-local-api started and is sealed until unsealed.
+            description: >-
+              {{ $labels.pod }} started {{ $value | humanizeDuration }} ago.
+              Mail and calendar reads answer 423 until the mailbox password is
+              entered on the admin page: kubectl -n proton-local-api
+              port-forward deploy/proton-local-api 4530, then open
+              http://localhost:4530.

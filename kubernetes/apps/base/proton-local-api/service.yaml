@@ -1,0 +1,14 @@
+# The data API, for tracon-node. The admin page stays on the pod's loopback
+# and is reached with a port-forward (README).
+apiVersion: v1
+kind: Service
+metadata:
+  name: proton-local-api
+  namespace: proton-local-api
+spec:
+  selector:
+    app: proton-local-api
+  ports:
+    - name: api
+      port: 4531
+      targetPort: 4531

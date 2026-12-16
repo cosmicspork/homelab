@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proton-local-api
+  namespace: proton-local-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: proton-local-api
+  # Recreate, not RollingUpdate: the session is a single ReadWriteOnce volume,
+  # so two pods can't mount it at once.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: proton-local-api
+    spec:
+      automountServiceAccountToken: false
+      # The image's own user. fsGroup makes the volume's root writable by
+      # this group, so the service can create its state directory below it
+      # (see PROTON_LOCAL_API_STATE_DIR) and own it, with no root container.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: proton-local-api
+          image: ghcr.io/cosmicspork/proton-local-api:0.3.0
+          # It writes only to /data (its temporary files go there too).
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 4531
+          # The image sets the state directory, the listen address and the
+          # API token's path (/run/secrets/api-token); the admin page stays on
+          # 127.0.0.1:4530.
+          env:
+            # A directory the service creates, not the volume's root: it sets
+            # its state directory to 0700 at every start, which only the
+            # owner may do, and the volume's root belongs to root.
+            - name: PROTON_LOCAL_API_STATE_DIR
+              value: /data/state
+            # The names tracon-node may use for the Service. Without the list
+            # any Host is accepted; with it, a rebound name is refused.
+            - name: PROTON_LOCAL_API_API_HOSTS
+              value: proton-local-api.proton-local-api.svc.cluster.local,proton-local-api.proton-local-api.svc,proton-local-api.proton-local-api
+            # With a write token the API token cannot write, and the write
+            # token cannot read. Writes stay off until this is true.
+            - name: PROTON_LOCAL_API_WRITE_TOKEN_FILE
+              value: /run/secrets/write-token
+            - name: PROTON_LOCAL_API_ALLOW_WRITES
+              value: "false"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tokens
+              mountPath: /run/secrets
+              readOnly: true
+          resources:
+            # Not measured yet: it idles on a 30 s poll to Proton, and a
+            # large message or attachment is held in memory while it is
+            # decrypted. Resize from Grafana once it has run a while.
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          # Liveness only. /healthz answers 200 in every session state, and a
+          # sealed service is working as designed (its callers get 423), so
+          # there is no readiness probe to take it out of the Service.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 4531
+              # The Host check covers /healthz too, and the kubelet would
+              # send the pod's address, which is not in the list above.
+              httpHeaders:
+                - name: Host
+                  value: proton-local-api.proton-local-api.svc.cluster.local
+            initialDelaySeconds: 10
+            periodSeconds: 30
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: proton-local-api-data
+        - name: tokens
+          secret:
+            secretName: proton-local-api-tokens

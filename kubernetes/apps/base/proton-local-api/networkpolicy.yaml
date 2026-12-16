@@ -1,0 +1,61 @@
+# Default deny for the namespace; the service gets only what it needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: proton-local-api
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# In from tracon-node's own pod on the data API only (its sandboxes carry
+# another role); the admin port is loopback in the pod and not listed. The
+# kubelet's liveness probe comes from the host, which Cilium admits
+# regardless of policy, and a port-forward enters through the kubelet too.
+# Out to DNS, and to Proton's API on 443.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: proton-local-api
+  namespace: proton-local-api
+spec:
+  podSelector:
+    matchLabels:
+      app: proton-local-api
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tracon-node
+          podSelector:
+            matchLabels:
+              tracon.dev/role: node
+      ports:
+        - protocol: TCP
+          port: 4531
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
