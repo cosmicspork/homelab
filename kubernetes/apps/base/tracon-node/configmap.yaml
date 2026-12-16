@@ -237,10 +237,13 @@ data:
     # the `mail` credential (its API token); draft_save is consequential, so
     # every draft is a card and only then lent `mail-write`. Its account is in
     # plugins/data/mail-review/personal/plugin.toml on the state volume.
+    # require_preview = false lets a draft card be allowed without waiting on
+    # the plugin's preview; the card still shows the draft's arguments.
     [[plugin]]
     name = "mail-review"
     channels = ["personal"]
     allow = ["status", "folders", "search", "read", "thread"]
+    require_preview = false
 
     # No [[repo]] tables: a repository's setup (build, prepare, checks,
     # egress) is the personal channel's record, signed by the operator key and
