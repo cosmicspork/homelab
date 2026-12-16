@@ -245,6 +245,18 @@ data:
     allow = ["status", "folders", "search", "read", "thread"]
     require_preview = false
 
+    # calendar-review reads calendars as ICS from proton-local-api's events
+    # route in this cluster. Each feed's URL and the service's API token are a
+    # credential (`calendar` for the default feed, `calendar-<feed>` for the
+    # others); its feeds are in plugins/data/calendar-review/personal/plugin.toml
+    # on the state volume. All three tools read; require_preview = false so any
+    # card it ever raises can be allowed without waiting on a preview.
+    [[plugin]]
+    name = "calendar-review"
+    channels = ["personal"]
+    allow = ["calendars", "events", "freebusy"]
+    require_preview = false
+
     # No [[repo]] tables: a repository's setup (build, prepare, checks,
     # egress) is the personal channel's record, signed by the operator key and
     # the same on every node that holds the channel. Change it in Settings >
