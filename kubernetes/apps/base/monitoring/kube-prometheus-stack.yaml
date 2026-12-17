@@ -74,6 +74,9 @@ spec:
       disabled:
         KubeCPUOvercommit: true
         KubeMemoryOvercommit: true
+        # Replaced by jobs-prometheusrule.yaml, which leaves out jobs whose
+        # CronJob has an alert of its own on repeated failures.
+        KubeJobFailed: true
 
     prometheusOperator:
       # No admission webhook: the API server is outside the cluster network,

@@ -1,0 +1,98 @@
+# The ledger's receipt intake (cosmicspork/ledger, intake.py): every 30 minutes
+# one pass reads receipt mail through proton-local-api, opens or updates the
+# intake PR, and labels each email in-process, failed or done (done is also
+# archived). It sits in this namespace to read the service's own token Secret.
+#
+# A pass exits 1 when something stops it (the service unreachable or refusing
+# a token, GitHub unreachable, main failing its check); a sealed service is
+# not a failure. LedgerIntakeNotSucceeding in prometheusrule.yaml alerts once
+# no pass has succeeded for two hours, so one bad pass stays quiet.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ledger-intake
+  namespace: proton-local-api
+spec:
+  schedule: "*/30 * * * *"
+  timeZone: Etc/UTC
+  # One pass at a time: they share one volume and one PR.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # A failed pass is retried by the next schedule, not at once.
+      backoffLimit: 0
+      activeDeadlineSeconds: 1200
+      template:
+        metadata:
+          labels:
+            app: ledger-intake
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ledger-intake
+              # Tools only (Python, uv, just, git, gh, poppler): the entrypoint
+              # fetches the ledger's and cuenta's main on every run, so the
+              # code is never older than main. The image is rebuilt from main
+              # when its Dockerfile changes, hence the tag and Always.
+              image: ghcr.io/cosmicspork/ledger-intake:main
+              imagePullPolicy: Always
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: LEDGER_INTAKE_MAIL_URL
+                  value: http://proton-local-api.proton-local-api.svc.cluster.local:4531
+                # Reads take the API token; labels and archive the write token.
+                - name: LEDGER_INTAKE_MAIL_TOKEN_FILE
+                  value: /run/secrets/proton/api-token
+                - name: LEDGER_INTAKE_MAIL_WRITE_TOKEN_FILE
+                  value: /run/secrets/proton/write-token
+                # A fine-grained token for cosmicspork/ledger only: contents
+                # and pull requests, read and write.
+                - name: GH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: ledger-intake-github
+                      key: token
+                - name: TMPDIR
+                  value: /tmp
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: proton-tokens
+                  mountPath: /run/secrets/proton
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                # uv syncing cuenta and pdftotext on a large receipt are the
+                # peaks; a pass is otherwise idle waiting on the network.
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: ledger-intake-data
+            - name: proton-tokens
+              secret:
+                secretName: proton-local-api-tokens
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

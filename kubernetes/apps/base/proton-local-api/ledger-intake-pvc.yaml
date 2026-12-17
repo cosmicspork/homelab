@@ -1,0 +1,16 @@
+# The ledger's receipt intake: its record of the mail it took, the PDFs, its
+# clone of the ledger, checkouts of the ledger's and cuenta's main, and uv's
+# cache. Not backed up: everything here can be rebuilt, and a fresh record
+# only means the next pass labels the receipts since `since` again.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ledger-intake-data
+  namespace: proton-local-api
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: do-block-storage
+  resources:
+    requests:
+      storage: 2Gi
