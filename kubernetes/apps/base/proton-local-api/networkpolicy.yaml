@@ -9,7 +9,8 @@ spec:
   policyTypes: ["Ingress", "Egress"]
 ---
 # In from tracon-node's own pod on the data API only (its sandboxes carry
-# another role); the admin port is loopback in the pod and not listed. The
+# another role), and from the ledger's intake job beside it; the admin port is
+# loopback in the pod and not listed. The
 # kubelet's liveness probe comes from the host, which Cilium admits
 # regardless of policy, and a port-forward enters through the kubelet too.
 # Out to DNS, and to Proton's API on 443.
@@ -31,10 +32,59 @@ spec:
           podSelector:
             matchLabels:
               tracon.dev/role: node
+        - podSelector:
+            matchLabels:
+              app: ledger-intake
       ports:
         - protocol: TCP
           port: 4531
   egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# The ledger's intake job: out to the service's data API, to DNS, and to 443
+# outside the cluster (GitHub for the ledger, cuenta and gh; PyPI for uv).
+# Nothing comes in.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ledger-intake
+  namespace: proton-local-api
+spec:
+  podSelector:
+    matchLabels:
+      app: ledger-intake
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: proton-local-api
+      ports:
+        - protocol: TCP
+          port: 4531
     - to:
         - namespaceSelector:
             matchLabels:

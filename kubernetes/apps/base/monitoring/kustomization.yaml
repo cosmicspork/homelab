@@ -9,4 +9,5 @@ resources:
   - alertmanager-secret.yaml
   - grafana-helmrepository.yaml
   - kube-prometheus-stack.yaml
+  - jobs-prometheusrule.yaml
   - loki.yaml

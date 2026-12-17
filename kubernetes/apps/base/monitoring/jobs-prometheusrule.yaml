@@ -1,0 +1,28 @@
+# The chart's KubeJobFailed, less the jobs of CronJobs that alert on
+# repeated failure instead (ledger-intake: LedgerIntakeNotSucceeding in
+# proton-local-api), where one failed run is retried by the next and is not
+# worth a mail. Everything else is as the chart has it.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: jobs
+  namespace: monitoring
+spec:
+  groups:
+    - name: jobs
+      rules:
+        - alert: KubeJobFailed
+          expr: >-
+            kube_job_failed{job="kube-state-metrics"} > 0
+            unless on (namespace, job_name)
+            kube_job_owner{namespace="proton-local-api", owner_kind="CronJob", owner_name="ledger-intake"}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Job failed to complete.
+            description: >-
+              Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to
+              complete. Removing the failed job after investigation clears
+              this alert.
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed

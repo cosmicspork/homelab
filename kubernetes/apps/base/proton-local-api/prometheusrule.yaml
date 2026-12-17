@@ -25,3 +25,24 @@ spec:
               entered on the admin page: kubectl -n proton-local-api
               port-forward deploy/proton-local-api 4530, then open
               http://localhost:4530.
+        # The ledger's intake runs every 30 minutes and exits 1 when a pass is
+        # stopped; a sealed service counts as success. Four missed passes in a
+        # row is worth a mail, one is not (so KubeJobFailed leaves these jobs
+        # out). Before the first success the job's age stands in.
+        - alert: LedgerIntakeNotSucceeding
+          expr: >-
+            time() - kube_cronjob_status_last_successful_time{namespace="proton-local-api", cronjob="ledger-intake"} > 7200
+            or (
+              time() - kube_cronjob_created{namespace="proton-local-api", cronjob="ledger-intake"} > 7200
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="proton-local-api", cronjob="ledger-intake"}
+            )
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: The ledger's receipt intake has not completed a pass in two hours.
+            description: >-
+              No ledger-intake job has succeeded for {{ $value | humanizeDuration }}.
+              The failed jobs' logs say why: kubectl -n proton-local-api get jobs,
+              then kubectl -n proton-local-api logs job/<name>. A failed pass is
+              retried every 30 minutes.
