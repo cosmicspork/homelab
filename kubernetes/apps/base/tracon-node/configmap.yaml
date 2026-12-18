@@ -151,7 +151,9 @@ data:
     relay = true
     listen = "127.0.0.1:8443"
     max_sessions = 6
-    size = "mars-4vcpu-8gb"
+    # No size: the cheapest size with at least this much memory
+    # (mars-2vcpu-4gb). The account's tier refuses mars-4vcpu-8gb.
+    memory = "4G"
 
     [digitalocean.templates]
     source = "peer"
