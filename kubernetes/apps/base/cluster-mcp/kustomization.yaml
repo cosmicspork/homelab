@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - networkpolicy.yaml
+  - networkpolicy-cilium.yaml
+  - rbac.yaml
+  - kubernetes-mcp-server.yaml
+  - grafana-token-secret.yaml
+  - mcp-grafana.yaml
+# Hash-suffixed, so a config change rolls the pod: the server reads the file
+# at startup and otherwise only on SIGHUP.
+configMapGenerator:
+  - name: kubernetes-mcp-server
+    namespace: cluster-mcp
+    files:
+      - config.toml

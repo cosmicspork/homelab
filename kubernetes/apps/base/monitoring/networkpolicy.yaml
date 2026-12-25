@@ -189,10 +189,11 @@ spec:
         - protocol: TCP
           port: 587
 ---
-# In: cloudflared, for grafana.0x69.xyz (behind Access), and Prometheus'
-# scrapes. Out: DNS, its three data sources, and HTTPS for the Access team's
-# signing keys, which it checks every sign-in against. The API server, for the
-# sidecars that load dashboards and data sources, is in
+# In: cloudflared, for grafana.0x69.xyz (behind Access), mcp-grafana
+# (apps/base/cluster-mcp, which queries it with a Viewer token), and
+# Prometheus' scrapes. Out: DNS, its three data sources, and HTTPS for the
+# Access team's signing keys, which it checks every sign-in against. The API
+# server, for the sidecars that load dashboards and data sources, is in
 # networkpolicy-cilium.yaml.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -212,6 +213,12 @@ spec:
           podSelector:
             matchLabels:
               app: cloudflared
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cluster-mcp
+          podSelector:
+            matchLabels:
+              app: mcp-grafana
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: prometheus

@@ -1,0 +1,76 @@
+# What /mcp/cluster can read of the Kubernetes API. This is the real limit on
+# it: read_only and the other filters in config.toml only decide which tools
+# are offered.
+#
+# The built-in `view` role covers the namespaced objects (pods and their logs,
+# workloads, Services, ConfigMaps, events, NetworkPolicies) in every
+# namespace. It leaves out Secrets, and with them anything that would read
+# one, and grants no exec, attach or port-forward. Flux's objects and
+# metrics.k8s.io (`kubectl top`) come with it, since Flux and metrics-server
+# aggregate their own read rules into it.
+#
+# It does show ConfigMaps and pod logs, so whatever is in those can be read in
+# a chat.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubernetes-mcp-server
+  namespace: cluster-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cluster-mcp-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: kubernetes-mcp-server
+    namespace: cluster-mcp
+---
+# Read-only additions for what `view` leaves out and questions about this
+# cluster need. None of these kinds holds a credential; those that use one
+# name its Secret. Not here on purpose: Secrets, RBAC objects, and
+# nodes/proxy, whose "get" is enough to run commands in any pod.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cluster-mcp-extra
+rules:
+  # Node conditions, capacity and taints, and the volumes behind the claims.
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses", "volumeattachments"]
+    verbs: ["get", "list", "watch"]
+  # Backups: VolSync's sources and restores, and the snapshots they make.
+  - apiGroups: ["volsync.backube"]
+    resources: ["replicationsources", "replicationdestinations"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["snapshot.storage.k8s.io"]
+    resources: ["volumesnapshots", "volumesnapshotcontents", "volumesnapshotclasses"]
+    verbs: ["get", "list", "watch"]
+  # The network policies `view` doesn't know.
+  - apiGroups: ["cilium.io"]
+    resources: ["ciliumnetworkpolicies", "ciliumclusterwidenetworkpolicies"]
+    verbs: ["get", "list", "watch"]
+  # What Prometheus scrapes and alerts on.
+  - apiGroups: ["monitoring.coreos.com"]
+    resources: ["servicemonitors", "podmonitors", "prometheusrules", "prometheuses", "alertmanagers"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cluster-mcp-extra
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-mcp-extra
+subjects:
+  - kind: ServiceAccount
+    name: kubernetes-mcp-server
+    namespace: cluster-mcp

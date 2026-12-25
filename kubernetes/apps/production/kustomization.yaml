@@ -14,3 +14,4 @@ resources:
   - monitoring
   - log-collector
   - agentgateway
+  - cluster-mcp

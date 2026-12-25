@@ -9,10 +9,10 @@ spec:
   policyTypes: ["Ingress", "Egress"]
 ---
 # In: cloudflared on the MCP listener, Prometheus on the metrics port.
-# Out: DNS, tracon-node's remote-agent door (7427), and the internet on 443
-# for the Access signing keys (0x69xyz.cloudflareaccess.com, on Cloudflare's
-# anycast addresses). Upstreams in the cluster get their own rule as they are
-# added.
+# Out: DNS, tracon-node's remote-agent door (7427), the two servers in
+# cluster-mcp, and the internet on 443 for the Access signing keys
+# (0x69xyz.cloudflareaccess.com, on Cloudflare's anycast addresses). Upstreams
+# in the cluster get their own rule as they are added.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -67,6 +67,26 @@ spec:
       ports:
         - protocol: TCP
           port: 7427
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cluster-mcp
+          podSelector:
+            matchLabels:
+              app: kubernetes-mcp-server
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cluster-mcp
+          podSelector:
+            matchLabels:
+              app: mcp-grafana
+      ports:
+        - protocol: TCP
+          port: 8000
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

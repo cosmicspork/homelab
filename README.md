@@ -34,6 +34,7 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
 | svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
 | agentgateway | `agents.0x69.xyz` | Raw Deployment + ConfigMap (standalone mode, no controller) |
+| cluster-mcp | n/a (`agents.0x69.xyz/mcp/cluster`, through agentgateway) | Two raw Deployments: kubernetes-mcp-server and mcp-grafana, read-only |
 | tracon node | `tracon-node.0x69.xyz`, `tracon-mesh.0x69.xyz` (the mesh's home) | Raw Deployment + PVC, RBAC for sandbox pods it no longer runs (see [tracon node placement](#tracon-node-placement)) |
 
 ### cloudflared
@@ -119,15 +120,37 @@ curl -s -X PATCH http://127.0.0.1:17420/api/config \
 Operations are `set`, `remove`, `insert` and `reorder`, on dotted `node.toml` paths (`repo[2].egress`). The answer lists the keys it changed and whether they wait for a restart (`restart_required`); the pool, resources and provider models do.
 
 ### agentgateway
-The door for outside agents, Claude's custom connectors first: [agentgateway](https://agentgateway.dev) in standalone mode, one process reading `kubernetes/apps/base/agentgateway/config.yaml`. The connector URL is `https://agents.0x69.xyz/mcp`.
+The door for outside agents, Claude's custom connectors first: [agentgateway](https://agentgateway.dev) in standalone mode, one process reading `kubernetes/apps/base/agentgateway/config.yaml`. Each route is a connector of its own in Claude:
+
+| Connector URL | Serves |
+|---|---|
+| `https://agents.0x69.xyz/mcp/tracon` | tracon-node's door for remote agents |
+| `https://agents.0x69.xyz/mcp/cluster` | the Kubernetes API, Prometheus and Loki, read-only (see [cluster-mcp](#cluster-mcp)) |
+
+Nothing answers on `/mcp` itself.
+
 
 - **Sign-in** is Cloudflare Access with **Managed OAuth** turned on in the `agents` application. Access is the OAuth server: it answers an unauthenticated call with a 401 and `resource_metadata`, serves the protected-resource and authorization-server metadata, registers clients (Claude's callback, `https://claude.ai/api/mcp/auth_callback`, is in its allowed redirect URIs) and issues opaque 15-minute tokens with refresh. It forwards each call with its own Access JWT in `Cf-Access-Jwt-Assertion`.
-- **Checks**: cloudflared checks that JWT against the application's AUD, like every Access hostname, and the gateway checks it again (issuer, AUD, signing keys) and admits only the email in its secret. A rate limit applies per user.
-- **Upstreams**: tracon-node's door for remote agents (`[remote]`, port 7427, `/mcp/remote/personal`). The gateway signs every call with its own ES256 key (`backendAuth.jwtSign`, the `agentgateway-tracon-key` Secret, mounted as a file) and the node checks it against `[[remote.gateway]] "homelab"`'s public key on its state volume. v1.8.1 signs static claims only, so every agent behind the gateway is the one subject `claude`, the lane `remote:homelab/claude` on the node. The door offers content tools only (issues, documents, memories, work items, plugin tools) and the node's signed policy decides each call, so the gateway passes every tool it lists; the node never sees the operator token from here. Its **Remote agents** list shows the calls, and `tracon remote stop personal` refuses them without touching the gateway.
+- **Checks**: cloudflared checks that JWT against the application's AUD, like every Access hostname, and the gateway checks it again (issuer, AUD, signing keys) and admits only the email in its secret. A rate limit applies per user. A route takes no policy from another, so a new one has to repeat these checks (`config.yaml` does it with YAML anchors).
+- **tracon** (`/mcp/tracon`): tracon-node's door for remote agents (`[remote]`, port 7427, `/mcp/remote/personal`). The gateway signs every call on this route, and on no other, with its own ES256 key (`backendAuth.jwtSign`, the `agentgateway-tracon-key` Secret, mounted as a file) and the node checks it against `[[remote.gateway]] "homelab"`'s public key on its state volume. v1.8.1 signs static claims only, so every agent behind the gateway is the one subject `claude`, the lane `remote:homelab/claude` on the node. The door offers content tools only (issues, documents, memories, work items, plugin tools) and the node's signed policy decides each call, so the gateway passes every tool it lists; the node never sees the operator token from here. Its **Remote agents** list shows the calls, and `tracon remote stop personal` refuses them without touching the gateway.
 - **Rotating the key**: make a P-256 key in PKCS#8 (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256`; v1.8.1 refuses the SEC1 form `openssl ecparam -genkey` writes), put the private half in the Secret, write the public half (`openssl pkey -pubout`) over `/state/config/tracon/secrets/remote/homelab.pem` and restart the node. The gateway's `ttl` stays at least 10s under the node's `max_ttl_secs`: it signs `exp - iat` as the ttl plus 10s.
 - **Logs and metrics**: one JSON line per request on stdout (email, MCP method, target, tool, status, duration), and Prometheus metrics on 15020, scraped through the ServiceMonitor beside its Service. Logs are not kept beyond the pod's.
 
 Outside this repo: the `agents` Access application (its policy, Managed OAuth settings and AUD tag, which the tunnel config and `config.yaml` must match) and the proxied `agents` tunnel CNAME.
+
+### cluster-mcp
+Two MCP servers that let an agent look at the cluster and its metrics. agentgateway serves both at `/mcp/cluster` and prefixes each tool with its server's name (`kubernetes_pods_list`, `grafana_query_prometheus`). Neither has a login of its own: only agentgateway's pod can reach them (their NetworkPolicies), and it has checked the caller. If one is down, the other's tools keep working.
+
+- **[kubernetes-mcp-server](https://github.com/containers/kubernetes-mcp-server)** reads the Kubernetes API as its own ServiceAccount. What it may read is decided by RBAC (`rbac.yaml`), not by its config: the built-in `view` role, plus get/list/watch on nodes, persistent volumes, storage classes and attachments, VolSync's sources and destinations, volume snapshots, Cilium network policies and the Prometheus Operator's objects. It cannot read Secrets or RBAC objects, exec into a pod, or use `nodes/proxy` (whose "get" is enough to run commands in any pod). `view` does include ConfigMaps and pod logs, so anything sensitive in those can end up in a chat.
+- **[mcp-grafana](https://github.com/grafana/mcp-grafana)** queries Prometheus and Loki, and reads alerts and dashboards, through Grafana as a service account with the Viewer role. Only the tool groups for those are on, without the ones that write.
+
+**The Grafana token** is in `grafana-token-secret.yaml`. To make or replace it: in Grafana, Administration > Users and access > Service accounts, add one named `mcp-grafana` with the role Viewer (or open it), add a token, and put it in place of the value of `token`:
+
+```bash
+sops kubernetes/apps/base/cluster-mcp/grafana-token-secret.yaml
+```
+
+mcp-grafana reads the file on every request, so once Flux has applied the change it is picked up within a minute or two, with no restart. A token Grafana doesn't accept fails the `grafana_*` calls with a 401 and nothing else. The service account lives on Grafana's volume, which is not backed up, so a rebuilt cluster needs a new one.
 
 ### proton-local-api
 [proton-local-api](https://github.com/cosmicspork/proton-local-api) holds a Proton session and serves its mail and calendar as a JSON API on port 4531, to tracon-node's pod and the `ledger-intake` job beside it, and nothing else (its NetworkPolicy). It has no hostname. Callers send the API token in `Authorization: Bearer` and use a Service name in `PROTON_LOCAL_API_API_HOSTS` (`proton-local-api.proton-local-api.svc.cluster.local:4531`); both tokens are in `secret.yaml`. Writes are on (`PROTON_LOCAL_API_ALLOW_WRITES`) and need the write token, which tracon-node lends to mail-review's `draft_save` only on a call allowed on a card.
@@ -148,7 +171,7 @@ Metrics, alerts and dashboards from the [kube-prometheus-stack](https://github.c
 - **node-exporter** runs on every node, tainted pools included, for host CPU, memory, disk and network. It needs the host's `/proc`, `/sys`, root filesystem, network and PID namespace, so it has a namespace of its own, `node-exporter`, at Pod Security `privileged`.
 - **mc-monitor** lives in the `minecraft` namespace (see above).
 
-Sign-in is Access alone. Grafana verifies the token Access attaches to each request (`Cf-Access-Jwt-Assertion`) against the team's signing keys and signs the person in under its email, as an admin of the one organisation; cloudflared has already checked the token's audience (`originRequest.access` in the tunnel config), so the route fails closed if the Access application is ever missing or changed. Only cloudflared and Prometheus can reach Grafana's port. A port-forward carries no token and gets Grafana's login form, for the `admin` user in `monitoring/grafana-secret.yaml`. Outside this repo: the proxied `grafana` tunnel CNAME and its Access application, whose team name and AUD tag the tunnel config must match.
+Sign-in is Access alone. Grafana verifies the token Access attaches to each request (`Cf-Access-Jwt-Assertion`) against the team's signing keys and signs the person in under its email, as an admin of the one organisation; cloudflared has already checked the token's audience (`originRequest.access` in the tunnel config), so the route fails closed if the Access application is ever missing or changed. Only cloudflared, Prometheus and mcp-grafana (see [cluster-mcp](#cluster-mcp)) can reach Grafana's port. A port-forward carries no token and gets Grafana's login form, for the `admin` user in `monitoring/grafana-secret.yaml`. Outside this repo: the proxied `grafana` tunnel CNAME and its Access application, whose team name and AUD tag the tunnel config must match.
 
 Prometheus' and Alertmanager's own pages (targets and rule state, silences) have no hostname:
 
@@ -223,6 +246,7 @@ kubernetes/
       minecraft/             # Hearth & Hollow server, mc-router, the wake page and mc-monitor
       external-dns/          # Cloudflare DNS records for NodePort Services
       monitoring/            # kube-prometheus-stack (Prometheus, Alertmanager, Grafana), Loki
+      cluster-mcp/           # MCP servers for the Kubernetes API and Grafana, behind agentgateway
       pager/                 # pager's relay
       proton-local-api/      # Proton mail and calendar API for tracon-node
       svastha-relay/
@@ -235,6 +259,7 @@ kubernetes/
       minecraft/
       external-dns/
       monitoring/
+      cluster-mcp/
       pager/
       proton-local-api/
       svastha-relay/
