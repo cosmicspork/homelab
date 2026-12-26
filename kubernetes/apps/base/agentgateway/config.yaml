@@ -20,17 +20,21 @@ binds:
   - port: 4000
     listeners:
       - routes:
-          # The connector URL is https://agents.0x69.xyz/mcp.
-          - name: mcp
+          # One route per connector: https://agents.0x69.xyz/mcp/tracon and
+          # /mcp/cluster. Nothing answers on /mcp itself. A route takes no
+          # policy from another, so each one carries the Access check, the
+          # operator rule and the rate limit; the YAML anchors keep the copies
+          # the same.
+          - name: tracon
             matches:
               - path:
-                  exact: /mcp
+                  exact: /mcp/tracon
             policies:
               # Cloudflare Access (Managed OAuth) signs Claude in and forwards
               # each call with its own JWT in this header. cloudflared already
               # checked it against the same AUD; this checks it again, so a
               # missing or loosened Access application fails closed here too.
-              jwtAuth:
+              jwtAuth: &access-jwt
                 mode: strict
                 location:
                   header:
@@ -42,22 +46,23 @@ binds:
                 jwks:
                   url: https://0x69xyz.cloudflareaccess.com/cdn-cgi/access/certs
               # Only the operator, whatever the Access policy says.
-              authorization:
+              authorization: &operator-only
                 rules:
                   - require: jwt.email == "${ALLOWED_EMAIL}"
-              localRateLimit:
+              localRateLimit: &rate-limit
                 - type: requests
                   maxTokens: 60
                   tokensPerFill: 1
                   fillInterval: 1s
                   key: jwt.sub
-              # Every call to tracon carries a token this gateway signs, which
-              # the node checks against [[remote.gateway]] "homelab"'s public
-              # key (on its state volume). agentgateway v1.8.1 signs static
-              # claims only, so every agent here is one subject, `claude`; the
-              # node lists it as the lane remote:homelab/claude. The ttl stays
-              # under the node's max_ttl_secs (300): the gateway signs exp - iat
-              # as the ttl plus 10s.
+              # Every call to tracon carries a token this gateway signs (on this
+              # route only, so no other upstream is sent one), which the node
+              # checks against [[remote.gateway]] "homelab"'s public key (on its
+              # state volume). agentgateway v1.8.1 signs static claims only, so
+              # every agent here is one subject, `claude`; the node lists it as
+              # the lane remote:homelab/claude. The ttl stays under the node's
+              # max_ttl_secs (300): the gateway signs exp - iat as the ttl plus
+              # 10s.
               backendAuth:
                 jwtSign:
                   signingKey:
@@ -86,3 +91,31 @@ binds:
                     - name: tracon
                       mcp:
                         host: http://tracon-node.tracon-node.svc.cluster.local:7427/mcp/remote/personal
+          # The cluster and its metrics, read-only (apps/base/cluster-mcp).
+          # With two targets, each tool is named after its own:
+          # kubernetes_pods_list, grafana_query_prometheus.
+          - name: cluster
+            matches:
+              - path:
+                  exact: /mcp/cluster
+            policies:
+              jwtAuth: *access-jwt
+              authorization: *operator-only
+              localRateLimit: *rate-limit
+            backends:
+              - policies:
+                  # Over the 10s default for the same reason as tracon's: a
+                  # Loki or Prometheus query over weeks can take longer, and
+                  # mcp-grafana itself gives up on Grafana after 30s.
+                  http:
+                    requestTimeout: 60s
+                mcp:
+                  # One server being down leaves the other's tools working.
+                  failureMode: failOpen
+                  targets:
+                    - name: kubernetes
+                      mcp:
+                        host: http://kubernetes-mcp-server.cluster-mcp.svc.cluster.local:8080/mcp
+                    - name: grafana
+                      mcp:
+                        host: http://mcp-grafana.cluster-mcp.svc.cluster.local:8000/mcp

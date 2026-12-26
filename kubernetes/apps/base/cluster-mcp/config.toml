@@ -1,0 +1,41 @@
+# kubernetes-mcp-server's config. An unknown key stops it at startup, so check
+# upstream's docs/configuration-changes.md when a bump fails.
+port = "8080"
+# No sessions kept in the pod, so the ones the gateway holds outlive a restart.
+# It costs only change notices for a tool list that never changes.
+stateless = true
+
+# None of the filters below are the access control: that is rbac.yaml, which
+# holds whatever this file says. They keep tools that could never work here
+# out of the agent's list.
+read_only = true
+
+# core is pods, logs, events, nodes, top and any resource by kind. Left out:
+# config (it shows a kubeconfig, and there is none) and helm (it reads release
+# Secrets; Flux's HelmReleases are ordinary resources).
+toolsets = ["core"]
+
+# Both go through nodes/proxy, which is far more than a read: whoever has it
+# can run commands in any pod through the kubelet. Loki and node-exporter
+# answer the same questions.
+disabled_tools = ["nodes_log", "nodes_stats_summary"]
+
+# Always the pod's own ServiceAccount. The default would use a bearer token
+# from the request as the Kubernetes credential if one ever arrived.
+cluster_auth_mode = "kubeconfig"
+
+# The defaults allow 64 calls at once and gigabytes of memory. One person's
+# agent needs a few, and these keep the worst case under the pod's limit
+# (docs/scaling.md upstream has the sum: about 470Mi).
+max_in_flight = 4
+max_result_bytes = 2097152
+
+[http]
+max_body_bytes = 1048576
+
+# RBAC refuses Secrets already. This also hides the kind, so a call for one
+# gets a clear answer.
+[[denied_resources]]
+group = ""
+version = "v1"
+kind = "Secret"

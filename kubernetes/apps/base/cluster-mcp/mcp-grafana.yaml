@@ -1,0 +1,110 @@
+# mcp-grafana (https://github.com/grafana/mcp-grafana): Prometheus, Loki,
+# alerts and dashboards as MCP tools, all through Grafana, as a service
+# account with the Viewer role. agentgateway serves it at /mcp/cluster beside
+# kubernetes-mcp-server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-grafana
+  namespace: cluster-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp-grafana
+  template:
+    metadata:
+      labels:
+        app: mcp-grafana
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        # Owns the mounted token, which only its group may read.
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp-grafana
+          image: grafana/mcp-grafana:2.10.0
+          # Replaces the image's entrypoint, which picks the SSE transport.
+          command: ["/app/mcp-grafana"]
+          args:
+            - --transport=streamable-http
+            # It starts by logging an error that callers aren't authenticated
+            # on this address. That is agentgateway's job, and the
+            # NetworkPolicy admits nothing else. Upstream means to refuse to
+            # start this way in a future major version, which Renovate leaves
+            # for a person to merge.
+            - --address=:8000
+            # It answers 403 to any Host not listed here. agentgateway sends
+            # the target's name without the port; a port-forwarded client sends
+            # localhost with it. The probes come in by pod IP, so health has a
+            # listener of its own.
+            - --allowed-hosts=mcp-grafana.cluster-mcp.svc.cluster.local,localhost:8000
+            - --healthz-address=:8080
+            # The Viewer role can't write either; this also drops the tools.
+            - --disable-write
+            # The default set is some 70 tools for products not used here
+            # (OnCall, Incident, Tempo, Pyroscope and so on), and one, api,
+            # that sends any GET to Grafana.
+            - --enabled-tools=search,datasource,prometheus,loki,alerting,dashboard,navigation
+            # On by default, and the pod has no way out for it anyway.
+            - --usage-stats=disabled
+          env:
+            - name: GRAFANA_URL
+              value: http://grafana.monitoring.svc.cluster.local
+            # Read again on every request, so a new token needs no restart.
+            - name: GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE
+              value: /token/token
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8000
+            - name: health
+              containerPort: 8080
+          volumeMounts:
+            - name: token
+              mountPath: /token
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 30
+      volumes:
+        - name: token
+          secret:
+            secretName: mcp-grafana-token
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-grafana
+  namespace: cluster-mcp
+spec:
+  selector:
+    app: mcp-grafana
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

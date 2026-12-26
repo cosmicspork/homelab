@@ -1,0 +1,18 @@
+# The API server (see apps/base/minecraft/networkpolicy-cilium.yaml for why
+# this can't be a NetworkPolicy).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: kubernetes-mcp-server-apiserver
+  namespace: cluster-mcp
+spec:
+  endpointSelector:
+    matchLabels:
+      app: kubernetes-mcp-server
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
