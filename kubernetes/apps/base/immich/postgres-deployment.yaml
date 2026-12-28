@@ -28,10 +28,11 @@ spec:
           # Official Immich postgres image — includes vectorchord + pgvector
           # extensions that Immich requires. Use the image from the official
           # Immich docker-compose release for the matching Immich version.
-          # The -upgrade variant runs pg_upgrade on an older cluster before it
-          # starts. It is only needed for that: once the upgrade is confirmed,
-          # use the same tag without the suffix.
-          image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade
+          # A major upgrade needs the tag's -upgrade variant for one start, with
+          # PGDATA set to a new folder and PGDATAOLD to the current one. So does
+          # restoring a backup from before 2026-12-29, which holds Postgres 14
+          # in pgdata: this image would start an empty database beside it.
+          image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
           # The entrypoint starts as root to write /etc/postgresql and fix the
           # data directory's ownership, then steps down to postgres with gosu.
           # These are the capabilities that sequence needs.
@@ -58,11 +59,6 @@ spec:
             # Postgres refuses to init in a non-empty directory, so use a subdir.
             - name: PGDATA
               value: /var/lib/postgresql/data/19
-            # The Postgres 14 cluster to upgrade from. The image doesn't look
-            # in this folder by itself, and would start an empty database. The
-            # upgrade renames it to pgdata.bak and leaves it for rollback.
-            - name: PGDATAOLD
-              value: /var/lib/postgresql/data/pgdata
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
@@ -79,8 +75,8 @@ spec:
               memory: 384Mi
             limits:
               memory: 1Gi
-          # Holds the liveness probe off while a major upgrade runs, which
-          # happens before Postgres accepts connections.
+          # Holds the liveness probe off while a major upgrade or crash
+          # recovery runs, before Postgres accepts connections.
           startupProbe:
             exec:
               command: ["pg_isready", "-U", "immich", "-d", "immich"]
