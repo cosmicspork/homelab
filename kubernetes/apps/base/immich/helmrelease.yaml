@@ -123,6 +123,18 @@ spec:
                   memory: 768Mi
                 limits:
                   memory: 2Gi
+      # Upstream asks for this mount ahead of a release that will use it, first
+      # for reverse geocoding data. The contents can be rebuilt and belong on
+      # fast local disk, so this is an emptyDir on the node, not a volume that
+      # costs money and takes an attach slot. Going over the limit evicts the
+      # pod.
+      persistence:
+        cache:
+          enabled: true
+          type: emptyDir
+          sizeLimit: 5Gi
+          globalMounts:
+            - path: /cache
       # Public traffic arrives through cloudflared, which routes to the
       # immich-server Service directly.
       ingress:
