@@ -32,7 +32,6 @@ GitOps-managed Kubernetes cluster running on DigitalOcean. Flux watches this rep
 | pager relay | `pager.0x69.xyz` | Raw Deployment + PVC |
 | proton-local-api | n/a | Raw Deployment + PVC; a Proton Mail and Calendar API for tracon-node and the ledger's receipt intake (a CronJob beside it) |
 | svastha relay | `svastha-relay.0x69.xyz` | Raw Deployment + PVC |
-| svastha node | n/a | Raw Deployment + PVC (identity seed); a trusted processing client for a vault, reaching no hostname of its own |
 | agentgateway | `agents.0x69.xyz` | Raw Deployment + ConfigMap (standalone mode, no controller) |
 | cluster-mcp | n/a (`agents.0x69.xyz/mcp/cluster`, through agentgateway) | Two raw Deployments: kubernetes-mcp-server and mcp-grafana, read-only |
 | tracon node | `tracon-node.0x69.xyz`, `tracon-mesh.0x69.xyz` (the mesh's home) | Raw Deployment + PVC, RBAC for sandbox pods it no longer runs (see [tracon node placement](#tracon-node-placement)) |
@@ -250,7 +249,6 @@ kubernetes/
       pager/                 # pager's relay
       proton-local-api/      # Proton mail and calendar API for tracon-node
       svastha-relay/
-      svastha-node/
       tracon-node/           # the node and its sandbox RBAC
     production/              # Production overlays and environment-specific resources
       cloudflared/           # Tunnel config (config.yaml): public hostname -> Service
@@ -263,7 +261,6 @@ kubernetes/
       pager/
       proton-local-api/
       svastha-relay/
-      svastha-node/
       tracon-node/
 scripts/
   validate.sh                # Renders the manifests and runs the checks CI requires
@@ -320,7 +317,7 @@ Each app's `backup.yaml` holds its ReplicationSource and a `volsync-mover` Netwo
 |---|---|---|---|
 | `minecraft/hearth-data` | every 6 h at :05 | Direct | 4 six-hourly, 7 daily, 4 weekly |
 | `immich/immich-library` | every 6 h at :15 | Direct | 7 daily, 4 weekly, 6 monthly |
-| `svastha/svastha-relay-data-v2`, `svastha-node/svastha-node-identity` | every 6 h at :30 and :35 | Direct | 4 six-hourly, 7 daily, 4 weekly, 6 monthly |
+| `svastha/svastha-relay-data-v2` | every 6 h at :30 | Direct | 4 six-hourly, 7 daily, 4 weekly, 6 monthly |
 | `pager`, `freshrss`, `tracon-node` | daily, staggered 03:20 to 03:45 | Snapshot | 7 daily, 4 weekly, 6 monthly |
 | `immich/immich-postgres-data-v2` | daily 03:30, after Immich's own 02:00 dump into the library | Snapshot | 7 daily, 4 weekly |
 
