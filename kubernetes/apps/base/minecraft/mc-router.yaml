@@ -61,7 +61,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mc-router
-          image: itzg/mc-router:1.58.10
+          image: itzg/mc-router:1.59.1
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
