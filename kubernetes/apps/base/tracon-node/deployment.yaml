@@ -35,10 +35,11 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        # Seed the config onto the volume once; the node writes to it later.
+        # Seed the config onto a new volume; config-sync keeps it current after
+        # that. Also makes the directory config-sync mounts.
         - name: seed-config
           image: ghcr.io/cosmicspork/tracon-node:0.82.0
-          command: ["sh", "-c", "mkdir -p /state/config/tracon /state/tmp && [ -f /state/config/tracon/node.toml ] || cp /seed/node.toml /state/config/tracon/node.toml"]
+          command: ["sh", "-c", "mkdir -p /state/config/tracon /state/tmp /state/config-sync && [ -f /state/config/tracon/node.toml ] || cp /seed/node.toml /state/config/tracon/node.toml"]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -133,6 +134,49 @@ spec:
               memory: 512Mi
             limits:
               memory: 2Gi
+        # Applies configmap.yaml and config-secret.yaml to the live node.toml
+        # through the config API (config-sync/sync.py). It is in this pod
+        # because the node takes a loopback caller as the operator at the node,
+        # so whatever is merged to main can change the node without a passkey.
+        - name: config-sync
+          image: python:3.15.3-alpine3.24
+          command: ["python", "-I", "/app/sync.py", "serve"]
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: sync-metrics
+              containerPort: 9464
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          # No probes: an unready container would take the node out of its
+          # Service. TraconConfigSyncFailing (monitoring.yaml) watches it.
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: config-sync
+              mountPath: /app
+              readOnly: true
+            - name: seed
+              mountPath: /desired
+              readOnly: true
+            - name: private
+              mountPath: /private
+              readOnly: true
+            - name: state
+              mountPath: /sync-state
+              subPath: config-sync
+            # Hides the node's service account token, which can create pods.
+            - name: no-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
       volumes:
         - name: state
           persistentVolumeClaim:
@@ -144,3 +188,12 @@ spec:
         - name: seed
           configMap:
             name: tracon-node
+        - name: config-sync
+          configMap:
+            name: config-sync
+        - name: private
+          secret:
+            secretName: tracon-node-private
+        - name: no-token
+          emptyDir:
+            sizeLimit: 1Mi

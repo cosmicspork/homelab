@@ -79,6 +79,13 @@ if [ "$sources" != "$dests" ] || [ "$sources" != "$claims" ]; then
 fi
 echo "ok ($(echo "$sources" | wc -l) volumes)"
 
+# A node.toml the sync can't read or match would stop every later change too.
+echo "--- tracon-node's config and its sync"
+yq e -r 'select(.metadata.name == "tracon-node" and .kind == "ConfigMap") | .data["node.toml"]' \
+  kubernetes/apps/base/tracon-node/configmap.yaml >"$out/node.toml"
+python3 -B kubernetes/apps/base/tracon-node/config-sync/sync.py check "$out/node.toml"
+(cd kubernetes/apps/base/tracon-node/config-sync && python3 -B -m unittest -q test_sync)
+
 # The sops block is SOPS's own metadata, not part of the Secret, so strip it
 # before strict validation (which rejects unknown fields).
 echo "--- Schemas"

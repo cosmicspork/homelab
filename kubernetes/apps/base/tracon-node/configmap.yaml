@@ -4,9 +4,11 @@ metadata:
   name: tracon-node
   namespace: tracon-node
 data:
-  # Seeded onto the state volume on first start (see the init container);
-  # after that the file on the volume is authoritative, because `tracon
-  # enroll` writes to it. Edit it there, or delete it to reseed.
+  # The node's settings. The config-sync container applies what changes here to
+  # the live node.toml within a few minutes of a push, and puts back any key
+  # set here that was changed elsewhere (config-sync/sync.py). The init
+  # container copies it whole onto a volume that has no node.toml. Settings
+  # that must not be public are in config-secret.yaml.
   node.toml: |
     node_name = "homelab"
 
@@ -14,7 +16,7 @@ data:
     # action from off the node (the phone, a peer) need it; without it they
     # are refused. cloudflared runs in the pod network (10.111.0.0/16), so its
     # X-Forwarded-For is believed when the node tells callers apart.
-    # [notify] contact is set on the volume only: it is an email address and
+    # [notify] contact is in config-secret.yaml: it is an email address and
     # this repository is public. Unset, push falls back to public_origin.
     [auth]
     public_origin = "https://tracon-node.0x69.xyz"

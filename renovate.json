@@ -88,6 +88,12 @@
       "automerge": false
     },
     {
+      "description": "config-sync's Python shares the Tracon node's pod, so a bump restarts the node and the sessions it holds",
+      "matchPackageNames": ["python"],
+      "matchFileNames": ["kubernetes/apps/base/tracon-node/**"],
+      "automerge": false
+    },
+    {
       "description": "The server pack: self-published, so no cooldown, but merged only once CurseForge has approved the matching client",
       "matchPackageNames": ["cosmicspork/hearth-and-hollow"],
       "minimumReleaseAge": null,

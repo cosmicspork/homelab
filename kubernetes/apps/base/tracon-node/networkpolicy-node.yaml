@@ -8,7 +8,7 @@
 # listener, open at the edge like the old hub: it serves only the hub's
 # routes, and each request is signed by a member node. 7427 is the door for
 # remote agents, open to agentgateway only; the node also checks the token the
-# gateway signs on every call.
+# gateway signs on every call. 9464 is config-sync's metrics, for Prometheus.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -48,3 +48,13 @@ spec:
       ports:
         - protocol: TCP
           port: 7427
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9464

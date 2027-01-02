@@ -9,9 +9,21 @@ resources:
   - clusterrole-capacity.yaml
   - pvc.yaml
   - configmap.yaml
+  - config-secret.yaml
   - networkpolicy-sandbox.yaml
   - networkpolicy-node.yaml
   - deployment.yaml
   - service.yaml
   - volsync-secret.yaml
   - backup.yaml
+  - monitoring.yaml
+# No hash suffix: config-sync reads the script and its mode afresh on every
+# pass, so a change to either must not restart the node.
+configMapGenerator:
+  - name: config-sync
+    namespace: tracon-node
+    options:
+      disableNameSuffixHash: true
+    files:
+      - config-sync/sync.py
+      - config-sync/mode

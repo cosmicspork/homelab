@@ -99,24 +99,15 @@ tracon-node is a control plane first: it serves the phone, holds the sessions an
 
 Nothing runs on the cluster. There is no sandbox node pool (the `tracon-sandbox` pool was removed in December 2026: a fallback session brought up a 16 GiB node for work a remote runtime already took), and a sandbox pod without one would land beside immich and the rest on the general node, where a `just check` peaking at about 3.9 GiB was once evicted for memory pressure. `[placement.channel.personal.require] tier = ["microvm"]` keeps every session of the channel off the cluster: sprites are microVMs, the cluster's sandboxes are containers. When Sprites is full (`[runtime.sprites] max_sessions`) or down, a session is refused rather than placed here. The node's Role and `clusterrole-capacity.yaml` still grant what a node that runs sandbox pods needs, so lifting the requirement is a config change alone.
 
-**The seed is not the live config.** The `seed-config` init container copies `configmap.yaml` onto the state volume only when `/state/config/tracon/node.toml` is missing; after that the node owns the file (enrolment, providers, settings edits all write to it). Repository setups, channel bindings, policy and which plugin releases run are not in it at all: they are records signed by the operator key and replicated to the mesh. Don't move it aside to reseed: that would lose all of those.
+**Settings follow git.** The `config-sync` container compares `configmap.yaml` with the live `/state/config/tracon/node.toml` every minute and applies the differences through the node's config API, so a push to `main` reaches the running node within a few minutes of Flux applying it. An edit is checked before it is written and recorded in the config audit log. Nothing restarts by itself: a key that needs a restart waits for one, and an alert says so after an hour.
 
-Change the live file through the node's own config API, not with `kubectl exec`: the node's Settings page, or `PATCH /api/config` over a port-forward, which the node treats as a request at the node (no passkey). An edit names the hash it was decided against, is loaded and checked before it is written, and is recorded in the config audit log; if a restart then can't start on the file, the node puts `node.toml.last-good` back after a few failed starts.
+- **Git wins.** A key set in git and changed in Settings is put back on the next pass. A key that only the live file has is left alone, and one dropped from git is removed only if config-sync had applied it.
+- **Private settings** go in `config-secret.yaml`, whose `private.toml` is merged into the ConfigMap's: `sops kubernetes/apps/base/tracon-node/config-secret.yaml`. A key may be in only one of the two.
+- **A refused commit** is not sent again until git or the live file changes, and neither is one the node rolled back to `node.toml.last-good` after failed starts. `TraconConfigSyncFailing` mails, and the log says why: `kubectl -n tracon-node logs deploy/tracon-node -c config-sync`.
+- **To pause it**, set `config-sync/mode` to `log-only`: it then only logs which keys differ. `apply` turns it back on.
+- **No passkey is asked for**, because the container reaches the node on loopback. Whoever can push to `main` can change the node's permissions.
 
-```bash
-kubectl -n tracon-node port-forward deploy/tracon-node 17420:7420 &
-hash=$(curl -s http://127.0.0.1:17420/api/config | jq -r .hash)
-curl -s -X PATCH http://127.0.0.1:17420/api/config \
-  -H 'Content-Type: application/json' -d '{
-    "expected_hash": "'"$hash"'",
-    "ops": [
-      {"op": "set", "key": "runtime.kubernetes.resources.command",
-       "value": {"memory_request": "4Gi", "memory_limit": "6Gi"}}
-    ]
-  }'
-```
-
-Operations are `set`, `remove`, `insert` and `reorder`, on dotted `node.toml` paths (`repo[2].egress`). The answer lists the keys it changed and whether they wait for a restart (`restart_required`); the pool, resources and provider models do.
+Repository setups, channel bindings, policy and which plugin releases run are not in `node.toml`: they are records signed by the operator key and replicated to the mesh. Don't delete the volume's state to reseed, which would lose them.
 
 ### agentgateway
 The door for outside agents, Claude's custom connectors first: [agentgateway](https://agentgateway.dev) in standalone mode, one process reading `kubernetes/apps/base/agentgateway/config.yaml`. Each route is a connector of its own in Claude:

@@ -133,6 +133,16 @@ spec:
       ports:
         - protocol: TCP
           port: 15020
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tracon-node
+          podSelector:
+            matchLabels:
+              tracon.dev/role: node
+      ports:
+        - protocol: TCP
+          port: 9464
 ---
 # In: Prometheus (alerts and scrapes) and Grafana (silences, alert state).
 # Out: DNS, and the mail submission port for notifications.

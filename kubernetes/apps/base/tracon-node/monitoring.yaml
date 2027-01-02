@@ -1,0 +1,49 @@
+# config-sync's metrics (config-sync/sync.py): whether the live node.toml
+# follows git.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: config-sync
+  namespace: tracon-node
+spec:
+  selector:
+    matchLabels:
+      tracon.dev/role: node
+  podMetricsEndpoints:
+    - port: sync-metrics
+      interval: 60s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: config-sync
+  namespace: tracon-node
+spec:
+  groups:
+    - name: tracon-config-sync
+      rules:
+        # A refused commit is not sent again until git or the live file
+        # changes, so this stays up until someone acts.
+        - alert: TraconConfigSyncFailing
+          expr: >-
+            tracon_config_sync_ok{namespace="tracon-node"} == 0
+            or time() - tracon_config_sync_last_pass_timestamp_seconds{namespace="tracon-node"} > 900
+            or absent(tracon_config_sync_ok{namespace="tracon-node"})
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: The homelab Tracon node's config is not following git.
+            description: >-
+              Its node.toml keeps the settings it had. The log says why:
+              kubectl -n tracon-node logs deploy/tracon-node -c config-sync.
+        - alert: TraconConfigWaitsForRestart
+          expr: tracon_config_sync_restart{namespace="tracon-node"} > 0
+          for: 1h
+          labels:
+            severity: info
+          annotations:
+            summary: The homelab Tracon node has settings that wait for a restart.
+            description: >-
+              {{ $value }} changed keys apply at the next start. Restart it when
+              idle from the banner on tracon-node.0x69.xyz.
