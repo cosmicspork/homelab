@@ -180,12 +180,15 @@ data:
     # personal; without both, a server is not offered here. remote = true also
     # offers a server's tools to agents through [[remote.gateway]] below, and
     # a call in `ask` waits for a card there too.
+    #
+    # share's upload_start runs without a card: it gives a one-time link to send
+    # a zip to, which stays private until publish_upload, a card, publishes it.
     [[mcp_server]]
     name = "share"
     url = "https://go-admin.joshbowen.net/mcp"
     channels = ["personal"]
-    allow = ["list", "show", "read", "doc_list", "doc_search", "doc_read"]
-    ask = ["publish_*", "update", "delete", "doc_write", "doc_edit", "doc_archive", "doc_delete", "doc_publish"]
+    allow = ["list", "show", "read", "upload_start", "doc_list", "doc_search", "doc_read"]
+    ask = ["publish_*", "bundle_edit", "update", "delete", "doc_write", "doc_edit", "doc_archive", "doc_delete", "doc_publish"]
     remote = true
 
     [mcp_server.headers]
