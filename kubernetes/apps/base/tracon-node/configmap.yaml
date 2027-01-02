@@ -182,7 +182,7 @@ data:
     name = "share"
     url = "https://go-admin.joshbowen.net/mcp"
     channels = ["personal"]
-    allow = ["list", "show", "doc_list", "doc_search", "doc_read"]
+    allow = ["list", "show", "read", "doc_list", "doc_search", "doc_read"]
     ask = ["publish_*", "update", "delete", "doc_write", "doc_edit", "doc_archive", "doc_delete", "doc_publish"]
     remote = true
 
